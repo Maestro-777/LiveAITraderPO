@@ -24,10 +24,13 @@
   }
 
   class ChartController {
-    constructor({ container, overlay, onRegionSelected }) {
+    constructor({ container, overlay, onRegionSelected, onAutoScrollChange }) {
       this.container = container;
       this.overlay = overlay;
       this.onRegionSelected = onRegionSelected;
+      this.onAutoScrollChange = onAutoScrollChange;
+      this.autoScroll = true;
+      this._pointerStart = null;
       this.candles = [];
       this.haCandles = [];
       this.chartType = 'candles'; // 'candles' | 'heikin_ashi' | 'bars' | 'line'
@@ -72,21 +75,20 @@
           rightOffset: 4,
           barSpacing: this.defaultBarSpacing,
           minBarSpacing: this.minBarSpacing,
-          fixLeftEdge: true,
-          fixRightEdge: true,
+          fixLeftEdge: false,
+          fixRightEdge: false,
           lockVisibleTimeRangeOnResize: true
         },
-        // Keep the latest candles in view: no free chart dragging or scroll-to-history.
-        // Wheel and pinch zoom remain available, similar to Pocket Option.
+        // Allow horizontal history navigation by dragging the chart or using the wheel.
         handleScroll: {
-          mouseWheel: false,
-          pressedMouseMove: false,
-          horzTouchDrag: false,
+          mouseWheel: true,
+          pressedMouseMove: true,
+          horzTouchDrag: true,
           vertTouchDrag: false
         },
         handleScale: {
           axisPressedMouseMove: false,
-          mouseWheel: true,
+          mouseWheel: false,
           pinch: true
         }
       });
@@ -152,6 +154,19 @@
       this._renderAllData();
     }
 
+    setAutoScroll(enabled, notify = true) {
+      this.autoScroll = Boolean(enabled);
+      if (this.autoScroll && this.chart) {
+        this.chart.timeScale().scrollToRealTime();
+      }
+      if (notify && this.onAutoScrollChange) this.onAutoScrollChange(this.autoScroll);
+    }
+
+    _handleManualNavigation() {
+      if (this.selectionMode || !this.autoScroll) return;
+      this.setAutoScroll(false);
+    }
+
     resize() {
       const w = this.container.clientWidth;
       const h = this.container.clientHeight;
@@ -167,8 +182,14 @@
       }
     }
 
-    fitToViewport() {
+    fitToViewport(force = false) {
       if (!this.chart || !this.candles.length) return;
+      const timeScale = this.chart.timeScale();
+      const currentRange = timeScale.getVisibleLogicalRange();
+      if (!force && !this.autoScroll && currentRange) {
+        if (this.series) this.series.priceScale().applyOptions({ autoScale: true });
+        return;
+      }
       const width = Math.max(0, this.container.clientWidth - 76);
       if (!width) return;
 
@@ -179,14 +200,14 @@
       const from = Math.max(0, lastIndex - targetBars + 1);
       const to = lastIndex + 4;
 
-      this.chart.timeScale().applyOptions({
+      timeScale.applyOptions({
         barSpacing: Math.max(this.minBarSpacing, Math.min(this.maxBarSpacing, width / targetBars)),
         rightOffset: 4,
-        fixLeftEdge: true,
-        fixRightEdge: true,
+        fixLeftEdge: false,
+        fixRightEdge: false,
         lockVisibleTimeRangeOnResize: true
       });
-      this.chart.timeScale().setVisibleLogicalRange({ from, to });
+      timeScale.setVisibleLogicalRange({ from, to });
       if (this.series) {
         this.series.priceScale().applyOptions({ autoScale: true });
       }
@@ -234,7 +255,7 @@
       } else {
         this.series.update(candle);
       }
-      if (appended) this.chart.timeScale().scrollToRealTime();
+      if (appended && this.autoScroll) this.chart.timeScale().scrollToRealTime();
     }
 
     setSelectionMode(enabled) {
@@ -295,6 +316,23 @@
     }
 
     _bindOverlayEvents() {
+      this.container.addEventListener('pointerdown', (e) => {
+        if (!this.selectionMode && e.button === 0) {
+          this._pointerStart = { x: e.clientX, y: e.clientY };
+        }
+      });
+      this.container.addEventListener('pointermove', (e) => {
+        if (!this._pointerStart || this.selectionMode) return;
+        const dx = Math.abs(e.clientX - this._pointerStart.x);
+        const dy = Math.abs(e.clientY - this._pointerStart.y);
+        if (dx > 4 || dy > 4) {
+          this._pointerStart = null;
+          this._handleManualNavigation();
+        }
+      });
+      window.addEventListener('pointerup', () => { this._pointerStart = null; });
+      this.container.addEventListener('wheel', () => this._handleManualNavigation(), { passive: true });
+
       const getPos = (e) => {
         const rect = this.overlay.getBoundingClientRect();
         return { x: e.clientX - rect.left, y: e.clientY - rect.top };
