@@ -35,3 +35,46 @@ test('AppStorage persists patterns, deals and computes DEMO/REAL statistics sepa
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+
+const { mergeImportedPatterns } = require('../src/engine/storage');
+const { extractPatternFeatures } = require('../src/engine/pattern-matcher');
+
+function makeCandles(count = 4) {
+  return Array.from({ length: count }, (_, i) => ({
+    time: i + 1,
+    open: 10 + i,
+    high: 12 + i,
+    low: 9 + i,
+    close: 11 + i
+  }));
+}
+
+test('mergeImportedPatterns imports exported array and skips duplicate IDs including duplicates in file', () => {
+  const features = extractPatternFeatures(makeCandles());
+  const existing = [{ id: 'existing', name: 'Already here', features }];
+  const imported = [
+    { id: 'existing', name: 'Duplicate', features },
+    { id: 'new', name: 'New', features },
+    { id: 'new', name: 'Duplicate inside import', features }
+  ];
+  const result = mergeImportedPatterns(existing, imported, extractPatternFeatures, () => 'generated');
+  assert.equal(result.added, 1);
+  assert.equal(result.duplicates, 2);
+  assert.equal(result.patterns.length, 2);
+});
+
+test('mergeImportedPatterns accepts wrapped JSON and reconstructs features from legacy candles', () => {
+  const legacy = { name: 'Legacy', candles: makeCandles() };
+  const result = mergeImportedPatterns([], { version: 1, patterns: [legacy] }, extractPatternFeatures, () => 'legacy-id');
+  assert.equal(result.added, 1);
+  assert.equal(result.patterns[0].id, 'legacy-id');
+  assert.equal(result.patterns[0].features.length, 4);
+});
+
+test('mergeImportedPatterns rejects unsupported root structure and skips malformed records', () => {
+  assert.throws(() => mergeImportedPatterns([], { data: [] }, extractPatternFeatures), /массив паттернов/);
+  const result = mergeImportedPatterns([], [null, { id: 'broken', features: {} }], extractPatternFeatures);
+  assert.equal(result.added, 0);
+  assert.equal(result.invalid, 2);
+});

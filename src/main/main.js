@@ -3,7 +3,7 @@
 const path = require('path');
 const crypto = require('crypto');
 const { app, BrowserWindow, ipcMain, dialog } = require('electron');
-const { AppStorage } = require('../engine/storage');
+const { AppStorage, mergeImportedPatterns } = require('../engine/storage');
 const { extractPatternFeatures, findBestPatternMatch } = require('../engine/pattern-matcher');
 const { MoneyManager, STRATEGIES } = require('../engine/money-manager');
 const { PartnersClient } = require('./partners-client');
@@ -575,27 +575,41 @@ function registerIpc() {
   });
 
   ipcMain.handle('app:import-patterns', async () => {
-    const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
-      title: 'Импорт базы паттернов',
-      properties: ['openFile'],
-      filters: [{ name: 'JSON', extensions: ['json'] }]
-    });
-    if (canceled || !filePaths?.length) return { ok: false, canceled: true };
-    const imported = JSON.parse(require('fs').readFileSync(filePaths[0], 'utf8'));
-    if (!Array.isArray(imported)) throw new Error('Неверный формат файла паттернов');
-    const existing = storage.getPatterns();
-    const existingIds = new Set(existing.map((p) => p.id));
-    const merged = [...existing];
-    let added = 0;
-    for (const p of imported) {
-      if (!p || !p.features || existingIds.has(p.id)) continue;
-      merged.push(p);
-      added++;
+    try {
+      const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
+        title: 'Импорт базы паттернов',
+        properties: ['openFile'],
+        filters: [{ name: 'JSON', extensions: ['json'] }]
+      });
+      if (canceled || !filePaths?.length) return { ok: false, canceled: true };
+
+      const fs = require('fs');
+      const raw = fs.readFileSync(filePaths[0], 'utf8');
+      if (!raw.trim()) throw new Error('Выбранный файл пустой');
+      let imported;
+      try {
+        imported = JSON.parse((raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw));
+      } catch {
+        throw new Error('Не удалось прочитать JSON: проверьте целостность файла');
+      }
+
+      const result = mergeImportedPatterns(
+        storage.getPatterns(),
+        imported,
+        extractPatternFeatures
+      );
+      if (result.total > 0 && result.added === 0 && result.invalid > 0 && result.duplicates === 0) {
+        throw new Error('В файле нет корректных паттернов. База не изменена');
+      }
+
+      storage.savePatterns(result.patterns);
+      pushLog('info', `Импортировано паттернов: ${result.added}; дубликатов: ${result.duplicates}; пропущено некорректных: ${result.invalid}`);
+      emitFullState();
+      return { ok: true, added: result.added, duplicates: result.duplicates, invalid: result.invalid };
+    } catch (err) {
+      pushLog('error', `Ошибка импорта базы паттернов: ${err.message}`);
+      return { ok: false, error: err.message || 'Неизвестная ошибка импорта' };
     }
-    storage.savePatterns(merged);
-    pushLog('info', `Импортировано паттернов: ${added}`);
-    emitFullState();
-    return { ok: true, added };
   });
 
   ipcMain.handle('app:manual-trade', async (_ev, { asset, action, amount, duration }) => {
