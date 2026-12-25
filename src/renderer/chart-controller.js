@@ -36,6 +36,11 @@
       this.dragCurrent = null;
       this.chart = null;
       this.series = null;
+      this.resizeObserver = null;
+      this._resizeFrame = 0;
+      this.minBarSpacing = 3;
+      this.maxBarSpacing = 14;
+      this.defaultBarSpacing = 7;
 
       this._initChart();
       this._bindOverlayEvents();
@@ -57,19 +62,39 @@
         },
         rightPriceScale: {
           borderColor: '#243047',
+          autoScale: true,
           scaleMargins: { top: 0.12, bottom: 0.12 }
         },
         timeScale: {
           borderColor: '#243047',
           timeVisible: true,
-          secondsVisible: true
+          secondsVisible: true,
+          rightOffset: 4,
+          barSpacing: this.defaultBarSpacing,
+          minBarSpacing: this.minBarSpacing,
+          fixLeftEdge: true,
+          fixRightEdge: true,
+          lockVisibleTimeRangeOnResize: true
+        },
+        // Keep the latest candles in view: no free chart dragging or scroll-to-history.
+        // Wheel and pinch zoom remain available, similar to Pocket Option.
+        handleScroll: {
+          mouseWheel: false,
+          pressedMouseMove: false,
+          horzTouchDrag: false,
+          vertTouchDrag: false
+        },
+        handleScale: {
+          axisPressedMouseMove: false,
+          mouseWheel: true,
+          pinch: true
         }
       });
 
       this._createSeriesForType(this.chartType);
 
-      const ro = new ResizeObserver(() => this.resize());
-      ro.observe(this.container);
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(this.container);
       this.resize();
     }
 
@@ -115,7 +140,7 @@
         this.series.setData(this.candles);
       }
       if (this.candles.length) {
-        this.chart.timeScale().scrollToRealTime();
+        this.fitToViewport();
       }
     }
 
@@ -134,6 +159,37 @@
         this.chart.applyOptions({ width: w, height: h });
         this.overlay.width = w;
         this.overlay.height = h;
+        if (this._resizeFrame) cancelAnimationFrame(this._resizeFrame);
+        this._resizeFrame = requestAnimationFrame(() => {
+          this._resizeFrame = 0;
+          this.fitToViewport();
+        });
+      }
+    }
+
+    fitToViewport() {
+      if (!this.chart || !this.candles.length) return;
+      const width = Math.max(0, this.container.clientWidth - 76);
+      if (!width) return;
+
+      // Aim for a readable candle density and recalculate it whenever the chart
+      // area changes size. The right edge remains anchored to the newest candle.
+      const targetBars = Math.max(30, Math.min(180, Math.floor(width / this.defaultBarSpacing)));
+      const lastIndex = this.candles.length - 1;
+      const from = Math.max(0, lastIndex - targetBars + 1);
+      const to = lastIndex + 4;
+
+      this.chart.timeScale().applyOptions({
+        barSpacing: Math.max(this.minBarSpacing, Math.min(this.maxBarSpacing, width / targetBars)),
+        rightOffset: 4,
+        fixLeftEdge: true,
+        fixRightEdge: true,
+        lockVisibleTimeRangeOnResize: true
+      });
+      this.chart.timeScale().setVisibleLogicalRange({ from, to });
+      if (this.series) {
+        this.series.applyOptions({ priceScaleId: 'right' });
+        this.series.priceScale().applyOptions({ autoScale: true });
       }
     }
 
@@ -144,7 +200,8 @@
 
     updateTick(candle, isNewCandle) {
       if (!candle || !this.series) return;
-      if (isNewCandle || !this.candles.length || this.candles[this.candles.length - 1].time < candle.time) {
+      const appended = isNewCandle || !this.candles.length || this.candles[this.candles.length - 1].time < candle.time;
+      if (appended) {
         this.candles.push({ ...candle });
         if (this.candles.length > 800) this.candles.shift();
       } else {
@@ -178,6 +235,7 @@
       } else {
         this.series.update(candle);
       }
+      if (appended) this.chart.timeScale().scrollToRealTime();
     }
 
     setSelectionMode(enabled) {
