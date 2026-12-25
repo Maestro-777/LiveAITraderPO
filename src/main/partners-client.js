@@ -80,6 +80,7 @@ class PartnersClient extends EventEmitter {
     this.uid = String(uid || '').trim();
     this.accessToken = String(accessToken || '')
       .trim()
+      .replace(/^["']|["']$/g, '')
       .replace(/^Bearer\s+/i, '')
       .replace(/^["']|["']$/g, '')
       .trim();
