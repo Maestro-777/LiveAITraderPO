@@ -3,7 +3,7 @@
 const path = require('path');
 const crypto = require('crypto');
 const { app, BrowserWindow, ipcMain, dialog } = require('electron');
-const { AppStorage } = require('../engine/storage');
+const { AppStorage, mergeImportedPatterns } = require('../engine/storage');
 const { extractPatternFeatures, findBestPatternMatch } = require('../engine/pattern-matcher');
 const { MoneyManager, STRATEGIES } = require('../engine/money-manager');
 const { PartnersClient } = require('./partners-client');
