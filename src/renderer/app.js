@@ -7,6 +7,33 @@
 
   const el = (id) => document.getElementById(id);
 
+  const workspace = document.querySelector('.workspace');
+  const layoutButtons = { left: el('btn-toggle-left'), right: el('btn-toggle-right') };
+
+  function setPanelVisibility(side, visible) {
+    const className = side === 'left' ? 'hide-left' : 'hide-right';
+    workspace.classList.toggle(className, !visible);
+    const button = layoutButtons[side];
+    if (button) {
+      button.setAttribute('aria-pressed', String(!visible));
+      button.textContent = side === 'left'
+        ? (visible ? '☰ Пары' : '☰ Показать пары')
+        : (visible ? '⚙ Настройки' : '⚙ Показать настройки');
+    }
+    try { localStorage.setItem('ppt-panel-' + side, visible ? '1' : '0'); } catch {}
+    window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+  }
+
+  for (const side of ['left', 'right']) {
+    let visible = true;
+    try { visible = localStorage.getItem('ppt-panel-' + side) !== '0'; } catch {}
+    setPanelVisibility(side, visible);
+    layoutButtons[side]?.addEventListener('click', () => {
+      setPanelVisibility(side, workspace.classList.contains(side === 'left' ? 'hide-left' : 'hide-right'));
+    });
+  }
+
+
   function escapeHtml(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
