@@ -78,7 +78,11 @@ class PartnersClient extends EventEmitter {
 
   async connect({ uid, accessToken }) {
     this.uid = String(uid || '').trim();
-    this.accessToken = String(accessToken || '').replace(/^Bearer\s+/i, '').trim();
+    this.accessToken = String(accessToken || '')
+      .trim()
+      .replace(/^Bearer\s+/i, '')
+      .replace(/^["']|["']$/g, '')
+      .trim();
     if (!this.uid || !this.accessToken) {
       this.lastError = 'Для Partners WS требуются UID и CLIENT_JWT_ACCESS_TOKEN';
       this.emit('status', this.getStatus());
@@ -145,7 +149,15 @@ class PartnersClient extends EventEmitter {
         if (!this._authSent) {
           this._authSent = true;
           const uidVal = /^\d+$/.test(this.uid) ? Number(this.uid) : this.uid;
-          ws.send(encodeEvent('user.auth', { uid: uidVal, token: this.accessToken }));
+          try {
+            ws.send(encodeEvent('user.auth', { uid: uidVal, token: this.accessToken }));
+          } catch (err) {
+            this.lastError = err?.message || 'Не удалось отправить user.auth';
+            this.emit('status', this.getStatus());
+            if (this._connectResolver) {
+              this._connectResolver({ ok: false, error: this.lastError });
+            }
+          }
         }
         this.emit('status', this.getStatus());
         return;
@@ -242,7 +254,9 @@ class PartnersClient extends EventEmitter {
         break;
       }
       case 'common.assets_list': {
-        const list = Array.isArray(payload) ? payload : [];
+        const list = Array.isArray(payload)
+          ? payload
+          : (Array.isArray(payload?.assets) ? payload.assets : []);
         this.assets = list
           .filter((item) => item && item.symbol)
           .map((item) => ({
