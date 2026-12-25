@@ -499,8 +499,8 @@
         `Добавлено: ${result.added || 0}`,
         `Дубликатов: ${result.duplicates || 0}`,
         `Пропущено некорректных: ${result.invalid || 0}`
-      ].join('\\n');
-      alert(`Импорт завершён.\\n${details}`);
+      ].join('\n');
+      alert(`Импорт завершён.\n${details}`);
     } catch (err) {
       alert(err.message || String(err));
     }
