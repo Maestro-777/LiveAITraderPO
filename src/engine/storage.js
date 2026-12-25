@@ -3,6 +3,75 @@
 const fs = require('fs');
 const path = require('path');
 
+
+function isValidPatternFeatures(features) {
+  if (!features || typeof features !== 'object') return false;
+  const length = Number(features.length);
+  if (!Number.isInteger(length) || length < 3) return false;
+  if (!Array.isArray(features.normCloses) || features.normCloses.length !== length) return false;
+  if (!Array.isArray(features.normTypicals) || features.normTypicals.length !== length) return false;
+  if (!Array.isArray(features.anatomy) || features.anatomy.length !== length) return false;
+  if (![...features.normCloses, ...features.normTypicals].every(Number.isFinite)) return false;
+  return features.anatomy.every((bar) =>
+    bar && typeof bar === 'object' &&
+    ['body', 'upperWick', 'lowerWick', 'relRange', 'normOpen', 'normHigh', 'normLow', 'normClose']
+      .every((key) => Number.isFinite(bar[key]))
+  );
+}
+
+function mergeImportedPatterns(existingPatterns, importedData, extractPatternFeatures, createId = () => require('crypto').randomUUID()) {
+  const imported = Array.isArray(importedData)
+    ? importedData
+    : importedData && typeof importedData === 'object' && Array.isArray(importedData.patterns)
+      ? importedData.patterns
+      : null;
+  if (!imported) throw new Error('Файл не содержит массив паттернов или поле patterns');
+
+  const merged = Array.isArray(existingPatterns) ? [...existingPatterns] : [];
+  const knownIds = new Set(merged.map((pattern) => pattern?.id).filter(Boolean).map(String));
+  let added = 0;
+  let duplicates = 0;
+  let invalid = 0;
+
+  for (const source of imported) {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) {
+      invalid++;
+      continue;
+    }
+
+    const pattern = { ...source };
+    if (!isValidPatternFeatures(pattern.features)) {
+      const candles = Array.isArray(pattern.candles) ? pattern.candles
+        : Array.isArray(pattern.previewCandles) ? pattern.previewCandles : null;
+      if (candles && candles.length >= 3 && typeof extractPatternFeatures === 'function') {
+        try {
+          pattern.features = extractPatternFeatures(candles);
+        } catch {
+          // Invalid legacy candle data is skipped below.
+        }
+      }
+    }
+
+    if (!isValidPatternFeatures(pattern.features)) {
+      invalid++;
+      continue;
+    }
+
+    if (!pattern.id || typeof pattern.id !== 'string') pattern.id = createId();
+    const id = String(pattern.id);
+    if (knownIds.has(id)) {
+      duplicates++;
+      continue;
+    }
+
+    knownIds.add(id);
+    merged.push(pattern);
+    added++;
+  }
+
+  return { patterns: merged, added, duplicates, invalid, total: imported.length };
+}
+
 class AppStorage {
   constructor(baseDir) {
     this.baseDir = baseDir;
@@ -275,4 +344,4 @@ class AppStorage {
   }
 }
 
-module.exports = { AppStorage };
+module.exports = { AppStorage, mergeImportedPatterns, isValidPatternFeatures };
