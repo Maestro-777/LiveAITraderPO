@@ -73,8 +73,20 @@
           <span>Пары и Мульти-сканер</span>
           <span class="badge" id="lbl-assets-count">0</span>
         </div>
-        <div class="panel-tools">
-          <input type="text" id="input-pair-search" class="input" placeholder="Поиск пары (EURUSD, BTC...)" />
+        <div class="panel-tools asset-filter-tools">
+          <input type="text" id="input-pair-search" class="input" placeholder="Поиск инструмента (EURUSD, BTC...)" />
+          <div class="asset-filter-row">
+            <select id="select-asset-category" class="select" aria-label="Категория инструмента">
+              <option value="all">Все активы</option>
+              <option value="forex">Валюты</option>
+              <option value="crypto">Криптовалюты</option>
+              <option value="stocks">Акции</option>
+              <option value="commodities">Сырьё</option>
+              <option value="indices">Индексы</option>
+              <option value="other">Другие</option>
+            </select>
+            <button type="button" class="btn btn-ghost btn-sm payout-sort-btn" id="btn-sort-payout" title="Сортировать по выплате">Выплата: ↓</button>
+          </div>
         </div>
         <div class="scanner-list" id="scanner-list">
           <div class="empty-hint">Подключитесь к Pocket Option или запустите тестовый график для просмотра пар и сканера.</div>
