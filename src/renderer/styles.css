@@ -776,3 +776,24 @@ input[type=checkbox]{width:15px;height:15px;accent-color:var(--primary)}.checkbo
   .asset-filter-row { grid-template-columns: minmax(0, 1fr); }
   .payout-sort-btn { width: 100%; }
 }
+
+
+/* Chart viewport: fill the available center column without introducing page-level overflow. */
+.chart-wrapper,
+#chart-container {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.chart-wrapper {
+  flex: 1 1 0;
+  height: 0;
+  contain: layout paint;
+}
+#chart-container {
+  position: absolute;
+  inset: 0;
+}
+#selection-overlay {
+  touch-action: none;
+}
