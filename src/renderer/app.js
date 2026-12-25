@@ -487,7 +487,24 @@
   });
 
   el('btn-export-patterns').addEventListener('click', () => api.exportPatterns());
-  el('btn-import-patterns').addEventListener('click', () => api.importPatterns());
+  el('btn-import-patterns').addEventListener('click', async () => {
+    try {
+      const result = await api.importPatterns();
+      if (result?.canceled) return;
+      if (!result?.ok) {
+        alert(result?.error || 'Не удалось импортировать базу паттернов.');
+        return;
+      }
+      const details = [
+        `Добавлено: ${result.added || 0}`,
+        `Дубликатов: ${result.duplicates || 0}`,
+        `Пропущено некорректных: ${result.invalid || 0}`
+      ].join('\\n');
+      alert(`Импорт завершён.\\n${details}`);
+    } catch (err) {
+      alert(err.message || String(err));
+    }
+  });
 
   el('btn-autotrade-toggle').addEventListener('click', () => {
     const running = Boolean(appState?.settings?.autoTradeEnabled);
