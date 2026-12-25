@@ -145,9 +145,31 @@
     el('modal-auth').classList.add('hidden');
   }
 
+  function classifyAssetCategory(asset) {
+    const rawType = String(asset.type || asset.category || '').toLowerCase();
+    const symbol = String(asset.symbol || '').toUpperCase().replace(/\\s+/g, '');
+    const label = String(asset.label || '').toLowerCase();
+    const typeText = rawType + ' ' + label;
+
+    if (/crypto|cryptocurrency|крипт|digital.?asset|coin|token/.test(typeText)) return 'crypto';
+    if (/stock|share|equity|акци|shares/.test(typeText)) return 'stocks';
+    if (/commodit|metal|energy|сырь|металл|oil|gas/.test(typeText)) return 'commodities';
+    if (/index|indices|индекс/.test(typeText)) return 'indices';
+    if (/forex|currency|currencies|валют|fx/.test(typeText)) return 'forex';
+
+    if (/^(BTC|ETH|LTC|XRP|BCH|ADA|SOL|DOGE|DOT|BNB|TRX|AVAX|LINK|MATIC|TON|SHIB|XLM|ETC|EOS|NEAR|APT|ARB|OP|ATOM|FIL|UNI|AAVE|SUI|PEPE)(USD|USDT|EUR|GBP|JPY)?(_OTC)?$/.test(symbol)) return 'crypto';
+    if (/^(XAU|XAG|GOLD|SILVER|OIL|BRENT|WTI|NGAS|NATGAS)(USD)?(_OTC)?$/.test(symbol)) return 'commodities';
+    if (/^(US30|US100|US500|NAS100|SPX500|DJI|DAX|GER40|UK100|FRA40|JP225|HK50|AUS200|EU50|STOXX50)((_OTC)?)$/.test(symbol)) return 'indices';
+    if (/^[A-Z]{6}(_OTC)?$/.test(symbol)) return 'forex';
+    return 'other';
+  }
+
+  let payoutSortDescending = true;
+
   function renderScanner(scanList) {
     const container = el('scanner-list');
     const query = (el('input-pair-search').value || '').trim().toLowerCase();
+    const category = el('select-asset-category')?.value || 'all';
     const assets = appState?.assets || [];
     const scanBySym = new Map((scanList || []).map((s) => [s.symbol, s]));
     const activePair = appState?.market?.activePair;
@@ -157,7 +179,10 @@
       return {
         symbol: a.symbol,
         label: a.label || a.symbol,
-        payout: a.payout || scan?.payout || 0,
+        type: a.type || a.category || '',
+        category: classifyAssetCategory(a),
+        payout: Number(a.payout ?? scan?.payout) || 0,
+        active: a.active !== false,
         bestScore: scan?.bestScore || 0,
         bestPatternName: scan?.bestPatternName || null,
         direction: scan?.direction || null,
@@ -167,10 +192,13 @@
 
     for (const s of (scanList || [])) {
       if (!merged.some((m) => m.symbol === s.symbol)) {
-        merged.unshift({
+        merged.push({
           symbol: s.symbol,
           label: s.label || s.symbol,
-          payout: s.payout || 0,
+          type: s.type || '',
+          category: classifyAssetCategory(s),
+          payout: Number(s.payout) || 0,
+          active: true,
           bestScore: s.bestScore || 0,
           bestPatternName: s.bestPatternName,
           direction: s.direction,
@@ -180,35 +208,39 @@
     }
 
     const filtered = merged.filter((m) =>
-      !query ||
-      m.symbol.toLowerCase().includes(query) ||
-      m.label.toLowerCase().includes(query)
+      (category === 'all' || m.category === category) &&
+      (!query || m.symbol.toLowerCase().includes(query) || m.label.toLowerCase().includes(query))
     );
+    filtered.sort((a, b) => {
+      const diff = (Number(b.payout) || 0) - (Number(a.payout) || 0);
+      if (diff !== 0) return payoutSortDescending ? diff : -diff;
+      return a.label.localeCompare(b.label, 'ru');
+    });
 
     el('lbl-assets-count').textContent = filtered.length;
     if (!filtered.length) {
-      container.innerHTML = '<div class="empty-hint">Нет загруженных пар. Подключитесь к Pocket Option или запустите тестовый график.</div>';
+      container.innerHTML = '<div class="empty-hint">По выбранным фильтрам инструменты не найдены.</div>';
       return;
     }
 
-    container.innerHTML = filtered.slice(0, 100).map((item) => {
+    container.innerHTML = filtered.slice(0, 250).map((item) => {
       const isAct = item.symbol === activePair ? 'active' : '';
       const scoreClass = item.matched || item.bestScore >= 75 ? 'hot' : '';
       const matchText = item.bestPatternName
         ? `${item.bestPatternName} (${item.direction?.toUpperCase() || ''})`
         : 'Нет совпадений';
       const scoreText = item.bestScore ? `${item.bestScore}%` : '—';
+      const payoutText = item.payout > 0 ? `${item.payout}%` : '—';
       return `
-        <div class="pair-row ${isAct}" data-symbol="${escapeHtml(item.symbol)}">
-          <div class="pair-name">${escapeHtml(item.label)}</div>
-          <div class="pair-payout">${item.payout ? item.payout + '%' : '—'}</div>
+        <div class="pair-row ${isAct}" data-symbol="${escapeHtml(item.symbol)}" title="${escapeHtml(item.label)}">
+          <div class="pair-name"><span class="pair-category">${escapeHtml(item.category)}</span>${escapeHtml(item.label)}</div>
+          <div class="pair-payout">${payoutText}</div>
           <div class="pair-match">${escapeHtml(matchText)}</div>
           <div class="pair-score ${scoreClass}">${scoreText}</div>
         </div>
       `;
     }).join('');
   }
-
   function renderPatterns(patterns) {
     const container = el('patterns-list');
     el('lbl-patterns-count').textContent = patterns.length;
@@ -460,6 +492,19 @@
   });
 
   el('input-pair-search').addEventListener('input', () => {
+    if (appState) renderScanner(appState.scanResults);
+  });
+
+  el('select-asset-category').addEventListener('change', () => {
+    if (appState) renderScanner(appState.scanResults);
+  });
+
+  el('btn-sort-payout').addEventListener('click', () => {
+    payoutSortDescending = !payoutSortDescending;
+    el('btn-sort-payout').textContent = payoutSortDescending ? 'Выплата: ↓' : 'Выплата: ↑';
+    el('btn-sort-payout').title = payoutSortDescending
+      ? 'Сначала высокая выплата'
+      : 'Сначала низкая выплата';
     if (appState) renderScanner(appState.scanResults);
   });
 
