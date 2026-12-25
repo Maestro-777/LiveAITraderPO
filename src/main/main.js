@@ -588,7 +588,7 @@ function registerIpc() {
       if (!raw.trim()) throw new Error('Выбранный файл пустой');
       let imported;
       try {
-        imported = JSON.parse(raw.replace(/^\\uFEFF/, ''));
+        imported = JSON.parse((raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw));
       } catch {
         throw new Error('Не удалось прочитать JSON: проверьте целостность файла');
       }
