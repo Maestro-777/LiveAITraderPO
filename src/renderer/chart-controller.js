@@ -188,7 +188,6 @@
       });
       this.chart.timeScale().setVisibleLogicalRange({ from, to });
       if (this.series) {
-        this.series.applyOptions({ priceScaleId: 'right' });
         this.series.priceScale().applyOptions({ autoScale: true });
       }
     }
