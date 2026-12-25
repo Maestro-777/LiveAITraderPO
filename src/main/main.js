@@ -299,6 +299,9 @@ function wireBrokerClients() {
 
   marketClient.on('status', () => emitFullState());
   marketClient.on('balance', () => emitFullState());
+  marketClient.on('historyError', (info) => {
+    pushLog('warn', `История ${info.symbol} (${info.period}с): ${info.error}`);
+  });
   marketClient.on('assets', () => {
     refreshScannerSchedule();
     emitFullState();
