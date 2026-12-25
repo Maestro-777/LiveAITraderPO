@@ -5,6 +5,32 @@ const assert = require('node:assert/strict');
 const { MarketClient } = require('../src/main/market-client');
 const { PartnersClient } = require('../src/main/partners-client');
 
+test('MarketClient sends indexed history requests with an explicit offset', () => {
+  const client = new MarketClient();
+  const frames = [];
+  client.ws = {
+    readyState: 1,
+    send(frame) {
+      frames.push(JSON.parse(String(frame).slice(2)));
+    }
+  };
+  client.authenticated = true;
+  client.historyQueue.push({ symbol: 'EURUSD_otc', period: 60 });
+
+  client._pumpHistoryQueue();
+
+  assert.equal(frames.length, 2);
+  assert.equal(frames[0][0], 'changeSymbol');
+  assert.deepEqual(frames[0][1], { asset: 'EURUSD_otc', period: 60 });
+  assert.equal(frames[1][0], 'loadHistoryPeriod');
+  assert.equal(frames[1][1].asset, 'EURUSD_otc');
+  assert.equal(frames[1][1].period, 60);
+  assert.equal(frames[1][1].offset, 10800);
+  assert.equal(frames[1][1].index, client.pendingHistory.index);
+  assert.equal(client.pendingHistory.offsetSeconds, 10800);
+  client.disconnect(true);
+});
+
 test('MarketClient does not complete a pending history request with a mismatched asset/index', () => {
   const client = new MarketClient();
   client.activePair = 'EURUSD_otc';
