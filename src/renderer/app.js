@@ -164,6 +164,17 @@
     return 'other';
   }
 
+  function assetCategoryLabel(category) {
+    return ({
+      forex: 'Валюты',
+      crypto: 'Крипто',
+      stocks: 'Акции',
+      commodities: 'Сырьё',
+      indices: 'Индексы',
+      other: 'Другое'
+    })[category] || 'Другое';
+  }
+
   let payoutSortDescending = true;
 
   function renderScanner(scanList) {
@@ -233,7 +244,7 @@
       const payoutText = item.payout > 0 ? `${item.payout}%` : '—';
       return `
         <div class="pair-row ${isAct}" data-symbol="${escapeHtml(item.symbol)}" title="${escapeHtml(item.label)}">
-          <div class="pair-name"><span class="pair-category">${escapeHtml(item.category)}</span>${escapeHtml(item.label)}</div>
+          <div class="pair-name"><span class="pair-category">${assetCategoryLabel(item.category)}</span>${escapeHtml(item.label)}</div>
           <div class="pair-payout">${payoutText}</div>
           <div class="pair-match">${escapeHtml(matchText)}</div>
           <div class="pair-score ${scoreClass}">${scoreText}</div>
