@@ -299,13 +299,19 @@ function wireBrokerClients() {
 
   marketClient.on('status', () => emitFullState());
   marketClient.on('balance', () => emitFullState());
+  marketClient.on('historyError', (info) => {
+    pushLog('warn', `История ${info.symbol} (${info.period}с): ${info.error}`);
+  });
   marketClient.on('assets', () => {
     refreshScannerSchedule();
     emitFullState();
   });
-  marketClient.on('history', ({ symbol, period, candles }) => {
+  marketClient.on('history', ({ symbol, period, candles, sourceEvent, receivedRows, receivedCandles, firstCandleTime, lastCandleTime }) => {
     if (symbol === marketClient.activePair && period === marketClient.timeframe) {
       sendToRenderer('app:chart-data', { symbol, period, candles });
+      const first = Number.isFinite(firstCandleTime) ? new Date(firstCandleTime * 1000).toISOString() : 'n/a';
+      const last = Number.isFinite(lastCandleTime) ? new Date(lastCandleTime * 1000).toISOString() : 'n/a';
+      pushLog('info', `История ${symbol} (${period}с): ${receivedCandles ?? candles.length} свечей из ${receivedRows ?? candles.length} строк; ${sourceEvent || 'history'}; ${first} — ${last}`);
     }
     void evaluateSymbolPatterns(symbol, candles, false);
   });

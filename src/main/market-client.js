@@ -357,10 +357,30 @@ class MarketClient extends EventEmitter {
       eventName === 'loadHistoryPeriodFast' ||
       eventName === 'history/list/v2'
     ) {
-      const data = Array.isArray(payload) ? payload[0] : payload;
-      const rawRows = data?.candles || data?.history || data?.data || (Array.isArray(payload) ? payload : null);
-      const symbol = String(data?.asset || this.pendingHistory?.symbol || this.activePair || '');
-      const period = Number(data?.period || this.pendingHistory?.period || this.timeframe || 60);
+      // PO may send a direct rows array, a one-element wrapper, or
+      // an object containing candles/history/data plus asset/index metadata.
+      const candidate = Array.isArray(payload) && payload.length === 1 ? payload[0] : null;
+      const wrapped = candidate && (
+        (!Array.isArray(candidate) && typeof candidate === 'object') ||
+        (Array.isArray(candidate) && Array.isArray(candidate[0]))
+      ) ? candidate : payload;
+      const data = wrapped && !Array.isArray(wrapped) && typeof wrapped === 'object' ? wrapped : null;
+      const rawRows = Array.isArray(wrapped)
+        ? wrapped
+        : (data?.candles || data?.history || data?.data || null);
+
+      const explicitSymbol = data?.asset ?? data?.symbol ?? null;
+      const explicitIndex = num(data?.index);
+      const pending = this.pendingHistory;
+      const pendingMatches = Boolean(
+        pending &&
+        (explicitSymbol == null || String(explicitSymbol) === pending.symbol) &&
+        (explicitIndex == null || explicitIndex === pending.index)
+      );
+      const symbol = explicitSymbol != null
+        ? String(explicitSymbol)
+        : (pendingMatches ? pending.symbol : String(this.activePair || ''));
+      const period = Number(data?.period ?? (pendingMatches ? pending.period : this.timeframe) ?? 60);
 
       if (symbol && Array.isArray(rawRows) && rawRows.length) {
         const built = buildCandlesFromHistory(rawRows, period);
@@ -372,13 +392,25 @@ class MarketClient extends EventEmitter {
           for (const c of built) mergedMap.set(c.time, c);
           const merged = [...mergedMap.values()].sort((a, b) => a.time - b.time).slice(-800);
           this.candles.set(key, merged);
-          this.emit('history', { symbol, period, candles: merged });
-        }
-      }
+          this.emit('history', {
+            symbol,
+            period,
+            candles: merged,
+            sourceEvent: eventName,
+            receivedRows: rawRows.length,
+            receivedCandles: built.length,
+            requestIndex: pendingMatches ? pending.index : (explicitIndex ?? null),
+            requestedOffsetSeconds: pendingMatches ? pending.offsetSeconds : null,
+            firstCandleTime: built[0].time,
+            lastCandleTime: built[built.length - 1].time
+          });
 
-      if (this.pendingHistory && (!symbol || symbol === this.pendingHistory.symbol)) {
-        this.pendingHistory = null;
-        this._scheduleHistoryPump(40);
+          // Do not let a response for another asset/index release this request.
+          if (pendingMatches) {
+            this.pendingHistory = null;
+            this._scheduleHistoryPump(40);
+          }
+        }
       }
       return;
     }
@@ -520,8 +552,15 @@ class MarketClient extends EventEmitter {
   _pumpHistoryQueue() {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.authenticated) return;
     if (this.pendingHistory) {
-      if (Date.now() - this.pendingHistory.sentAt > 4000) {
+      if (Date.now() - this.pendingHistory.sentAt > 10000) {
+        const expired = this.pendingHistory;
         this.pendingHistory = null;
+        this.emit('historyError', {
+          symbol: expired.symbol,
+          period: expired.period,
+          requestIndex: expired.index,
+          error: 'Таймаут ожидания ответа Pocket Option на запрос истории'
+        });
       } else {
         this._scheduleHistoryPump(200);
         return;
@@ -530,10 +569,15 @@ class MarketClient extends EventEmitter {
     const next = this.historyQueue.shift();
     if (!next) return;
 
-    this.pendingHistory = { ...next, sentAt: Date.now() };
     const nowSec = Math.floor(Date.now() / 1000);
     const index = ++this.historyIndex;
     const offset = Math.max(next.period * 180, 10800);
+    this.pendingHistory = {
+      ...next,
+      index,
+      offsetSeconds: offset,
+      sentAt: Date.now()
+    };
     try {
       this.ws.send(encodeEvent('changeSymbol', { asset: next.symbol, period: next.period }));
       this.ws.send(encodeEvent('loadHistoryPeriod', {
@@ -543,8 +587,16 @@ class MarketClient extends EventEmitter {
         offset,
         period: next.period
       }));
-    } catch {
+    } catch (err) {
+      const failed = this.pendingHistory;
       this.pendingHistory = null;
+      this.emit('historyError', {
+        symbol: failed?.symbol || next.symbol,
+        period: failed?.period || next.period,
+        requestIndex: failed?.index ?? index,
+        error: err?.message || 'Не удалось отправить запрос истории'
+      });
+      this._scheduleHistoryPump(0);
     }
   }
 
