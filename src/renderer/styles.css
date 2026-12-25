@@ -763,3 +763,16 @@ input[type=checkbox]{width:15px;height:15px;accent-color:var(--primary)}.checkbo
   .chart-toolbar .toolbar-nav { flex: 0 0 auto !important; }
   .chart-toolbar .toolbar-group:nth-child(2) { flex: 1 1 100%; }
 }
+
+
+/* Asset category filters and payout ordering */
+.asset-filter-tools { display: grid; gap: 8px; }
+.asset-filter-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; align-items: center; }
+.asset-filter-row .select { min-width: 0; width: 100%; }
+.payout-sort-btn { min-width: 112px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pair-name { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.pair-category { flex: 0 0 auto; padding: 2px 5px; border: 1px solid var(--border); border-radius: 5px; color: #8fa5c2; font-size: 9px; text-transform: uppercase; letter-spacing: .03em; }
+@media (max-width: 1240px) {
+  .asset-filter-row { grid-template-columns: minmax(0, 1fr); }
+  .payout-sort-btn { width: 100%; }
+}
