@@ -755,3 +755,12 @@ input[type=checkbox]{width:15px;height:15px;accent-color:var(--primary)}.checkbo
 @media(max-width:1240px){.workspace{grid-template-columns:205px minmax(420px,1fr) 295px;gap:8px;padding:8px}.topbar{grid-template-columns:minmax(180px,1fr) auto;grid-template-areas:"brand account" "connections connections" "stats stats"}.conn-pills{justify-content:flex-start}.stats-strip{padding-top:7px}.toolbar-group:first-child{flex-basis:100%}.toolbar-group:last-child{margin-left:0}}
 @media(max-height:800px){.topbar{min-height:94px;padding-top:8px;padding-bottom:7px;row-gap:6px}.workspace{padding-top:8px;padding-bottom:8px}.bottom-panel{height:clamp(150px,22vh,190px)}.autotrade-card{gap:8px}}
 @media(max-width:1080px){html,body{min-width:980px}.workspace{grid-template-columns:190px minmax(400px,1fr) 280px}.brand-sub{display:none}.stats-strip{grid-template-columns:repeat(4,minmax(80px,1fr))}}
+
+/* Toolbar has a dedicated navigation group before chart controls. */
+.chart-toolbar .toolbar-nav { flex: 0 0 auto !important; }
+.chart-toolbar .toolbar-group:nth-child(2) { flex: 1 1 390px; }
+.chart-toolbar .toolbar-group:nth-child(3) { flex: 0 1 auto; }
+@media (max-width: 1240px) {
+  .chart-toolbar .toolbar-nav { flex: 0 0 auto !important; }
+  .chart-toolbar .toolbar-group:nth-child(2) { flex: 1 1 100%; }
+}
