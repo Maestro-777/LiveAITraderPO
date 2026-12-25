@@ -797,3 +797,26 @@ input[type=checkbox]{width:15px;height:15px;accent-color:var(--primary)}.checkbo
 #selection-overlay {
   touch-action: none;
 }
+
+
+/* Chart navigation controls */
+.chart-autoscroll-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--text);
+  background: rgba(15, 23, 42, 0.55);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chart-autoscroll-toggle input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--primary);
+}
