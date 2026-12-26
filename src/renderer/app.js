@@ -100,6 +100,11 @@
   const chartCtrl = new window.ChartController({
     container: el('chart-container'),
     overlay: el('selection-overlay'),
+    onAutoScrollChange: (enabled) => {
+      const control = el('chk-chart-autoscroll');
+      if (control) control.checked = enabled;
+      try { localStorage.setItem('ppt-chart-autoscroll', enabled ? '1' : '0'); } catch {}
+    },
     onRegionSelected: (candles) => {
       chartCtrl.setSelectionMode(false);
       el('btn-select-region').classList.remove('active');
@@ -526,6 +531,14 @@
     if (!symbol) return;
     const tf = Number(el('select-timeframe').value) || 60;
     await api.selectPair(symbol, tf);
+  });
+
+  let savedChartAutoScroll = true;
+  try { savedChartAutoScroll = localStorage.getItem('ppt-chart-autoscroll') !== '0'; } catch {}
+  chartCtrl.setAutoScroll(savedChartAutoScroll, false);
+  el('chk-chart-autoscroll').checked = savedChartAutoScroll;
+  el('chk-chart-autoscroll').addEventListener('change', (e) => {
+    chartCtrl.setAutoScroll(e.target.checked);
   });
 
   el('btn-select-region').addEventListener('click', () => {
