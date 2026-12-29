@@ -250,10 +250,15 @@ class AppStorage {
       let wins = 0;
       let losses = 0;
       let draws = 0;
+      let unknown = 0;
       let netProfit = 0;
       let invested = 0;
       for (const d of items) {
         const amt = Number(d.amount) || 0;
+        if (d.resultStatus === 'unknown' || (d.netProfit == null && d.profit == null)) {
+          unknown += 1;
+          continue;
+        }
         const profit = Number(d.netProfit ?? d.profit ?? 0);
         invested += amt;
         netProfit += profit;
@@ -267,6 +272,7 @@ class AppStorage {
         wins,
         losses,
         draws,
+        unknown,
         invested: Number(invested.toFixed(2)),
         netProfit: Number(netProfit.toFixed(2)),
         winRate: decided > 0 ? Number(((wins / decided) * 100).toFixed(1)) : 0
