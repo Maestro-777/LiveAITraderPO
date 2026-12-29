@@ -385,14 +385,18 @@ class MarketClient extends EventEmitter {
 
     if (eventName === 'successopenOrder') {
       const reqId = payload?.requestId != null ? String(payload.requestId) : null;
-      const pending = reqId ? this.pendingOrders.get(reqId) : null;
-      if (pending) {
+      const candidates = [...this.pendingOrders.entries()];
+      const pendingEntry = reqId && this.pendingOrders.has(reqId)
+        ? [reqId, this.pendingOrders.get(reqId)]
+        : (!reqId && candidates.length === 1 ? candidates[0] : null);
+      const pending = pendingEntry?.[1] || null;
+      if (pendingEntry) {
         clearTimeout(pending.timer);
-        this.pendingOrders.delete(reqId);
+        this.pendingOrders.delete(pendingEntry[0]);
       }
       const deal = {
         id: String(payload?.id || ''),
-        requestId: reqId,
+        requestId: reqId || pending?.requestId || null,
         asset: String(payload?.asset || pending?.asset || ''),
         action: payload?.command === 1 || payload?.action === 'put' ? 'put' : 'call',
         amount: num(payload?.amount) ?? pending?.amount ?? 0,
@@ -417,10 +421,14 @@ class MarketClient extends EventEmitter {
 
     if (eventName === 'failopenOrder') {
       const reqId = payload?.requestId != null ? String(payload.requestId) : null;
-      const pending = reqId ? this.pendingOrders.get(reqId) : null;
-      if (pending) {
+      const candidates = [...this.pendingOrders.entries()];
+      const pendingEntry = reqId && this.pendingOrders.has(reqId)
+        ? [reqId, this.pendingOrders.get(reqId)]
+        : (!reqId && candidates.length === 1 ? candidates[0] : null);
+      if (pendingEntry) {
+        const [key, pending] = pendingEntry;
         clearTimeout(pending.timer);
-        this.pendingOrders.delete(reqId);
+        this.pendingOrders.delete(key);
         pending.reject(new Error(String(payload?.error || payload?.message || 'failopenOrder')));
       }
       return;
@@ -432,7 +440,7 @@ class MarketClient extends EventEmitter {
         if (!d) continue;
         const amt = num(d.amount) ?? 0;
         const rawProfit = num(d.profit) ?? 0;
-        const netProfit = rawProfit > 0 ? rawProfit : (rawProfit < 0 ? rawProfit : -amt);
+        const netProfit = rawProfit;
         this.emit('tradeClosed', {
           id: String(d.id || ''),
           asset: String(d.asset || ''),
@@ -572,10 +580,15 @@ class MarketClient extends EventEmitter {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.authenticated) {
       throw new Error('Market WebSocket не подключён или не авторизован');
     }
+    if (this.pendingOrders.size) {
+      throw new Error('Есть неподтверждённая заявка Market WS; дождитесь ответа или переподключитесь');
+    }
+    const stake = Number(amount);
+    if (!Number.isFinite(stake) || stake <= 0) throw new Error('Некорректная сумма сделки');
     const requestId = ++this.requestIdCounter;
     const payload = {
       asset: String(asset),
-      amount: Number(amount),
+      amount: Math.round((stake + Number.EPSILON) * 100) / 100,
       action: action === 'put' ? 'put' : 'call',
       isDemo: this.accountMode === 'DEMO' ? 1 : 0,
       requestId,
@@ -585,8 +598,12 @@ class MarketClient extends EventEmitter {
 
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.pendingOrders.delete(String(requestId));
-        reject(new Error('Таймаут подтверждения openOrder (15с)'));
+        const pending = this.pendingOrders.get(String(requestId));
+        if (pending) {
+          pending.timedOut = true;
+          pending.timer = null;
+        }
+        reject(new Error('Таймаут подтверждения openOrder (15с). Результат неизвестен; новая заявка заблокирована до ответа или переподключения.'));
       }, 15000);
 
       this.pendingOrders.set(String(requestId), {
