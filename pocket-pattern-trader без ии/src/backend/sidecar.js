@@ -712,6 +712,14 @@ function startSidecar() {
   if (!secret || secret.length < 40) throw new Error('PPT_SIDECAR_TOKEN must be a high-entropy secret');
   const server = http.createServer(async (req, res) => {
     if (req.url === '/health' && req.method === 'GET') return sendJson(res, 200, { ok: true, ready: Boolean(storage) });
+    const origin = req.headers.origin || '';
+    if (origin === 'http://tauri.localhost' || origin === 'https://tauri.localhost') {
+      res.setHeader('access-control-allow-origin', origin);
+      res.setHeader('vary', 'Origin');
+      res.setHeader('access-control-allow-headers', 'authorization, content-type');
+      res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
+    }
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
     const auth = req.headers.authorization || '';
     if (auth !== 'Bearer ' + secret) return sendJson(res, 401, { error: 'Unauthorized' });
     if (req.url === '/events' && req.method === 'GET') {
@@ -775,6 +783,25 @@ app.whenReady().then(() => {
   if (savedMmStates.REAL) moneyManagers.REAL.restoreState(savedMmStates.REAL);
   wireBrokerClients();
   registerIpc();
+  // Native file dialogs are implemented by the Tauri renderer bridge. Keep
+  // filesystem paths out of the webview and pass pattern data over authenticated RPC.
+  ipcHandlers.set('app:export-patterns', async () => ({ ok: true, patterns: storage.getPatterns() }));
+  ipcHandlers.set('app:import-patterns-data', async (_ev, imported) => {
+    if (!Array.isArray(imported)) throw new Error('Неверный формат файла паттернов');
+    const existing = storage.getPatterns();
+    const existingIds = new Set(existing.map((p) => p.id));
+    const merged = [...existing];
+    let added = 0;
+    for (const p of imported) {
+      if (!p || !p.features || existingIds.has(p.id)) continue;
+      merged.push(p);
+      added++;
+    }
+    storage.savePatterns(merged);
+    pushLog('info', 'Импортировано паттернов: ' + added);
+    emitFullState();
+    return { ok: true, added };
+  });
   createMainWindow();
   const auth = storage.getAuth();
   if ((auth.uid && auth.accessToken) || auth.session) void connectAllWithSavedAuth();
