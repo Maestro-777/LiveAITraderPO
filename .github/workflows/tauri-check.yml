@@ -26,6 +26,7 @@ jobs:
           npm ci
           npm test
           npm run check:sidecar
+          npm run prepare:tauri
       - uses: dtolnay/rust-toolchain@stable
       - name: Check Tauri Rust application
         working-directory: "pocket-pattern-trader без ии/src-tauri"
