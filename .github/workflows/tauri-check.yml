@@ -1,0 +1,23 @@
+name: Tauri Windows check
+
+on:
+  pull_request:
+    paths:
+      - "pocket-pattern-trader без ии/src-tauri/**"
+      - ".github/workflows/tauri-check.yml"
+  push:
+    branches:
+      - feat/tauri2-migration
+    paths:
+      - "pocket-pattern-trader без ии/src-tauri/**"
+      - ".github/workflows/tauri-check.yml"
+
+jobs:
+  cargo-check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check Tauri Rust application
+        working-directory: "pocket-pattern-trader без ии/src-tauri"
+        run: cargo check --locked
