@@ -469,7 +469,7 @@ class MarketClient extends EventEmitter {
         if (d.closeTimestamp != null) {
           const amt = num(d.amount) ?? 0;
           const rawProfit = num(d.profit) ?? 0;
-          const netProfit = rawProfit > 0 ? rawProfit : (rawProfit < 0 ? rawProfit : -amt);
+          const netProfit = rawProfit;
           this.emit('tradeClosed', {
             id: String(d.id || ''),
             asset: String(d.asset || ''),
