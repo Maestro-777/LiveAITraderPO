@@ -24,6 +24,28 @@
     }
   },
   "bundle": {
-    "active": false
+    "active": true,
+    "targets": [
+      "nsis",
+      "msi"
+    ],
+    "resources": {
+      "../src/backend/sidecar.js": "src/backend/sidecar.js",
+      "../src/engine/": "src/engine/",
+      "../src/main/partners-client.js": "src/main/partners-client.js",
+      "../src/main/market-client.js": "src/main/market-client.js",
+      "../src/shared/": "src/shared/",
+      "../node_modules/ws/": "node_modules/ws/",
+      "resources/node/node.exe": "node/node.exe"
+    },
+    "windows": {
+      "nsis": {
+        "displayLanguageSelector": false,
+        "installMode": "currentUser"
+      },
+      "wix": {
+        "language": "en-US"
+      }
+    }
   }
 }
