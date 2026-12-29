@@ -211,8 +211,12 @@ async function executeTrade({ asset, action, amount, duration, patternId = null,
   const payout = Number(assetInfo?.payout) || 0;
   if (Number(settings.minPayout) > 0 && payout < Number(settings.minPayout)) throw new Error(`Payout ${payout}% ниже минимального ${settings.minPayout}%`);
 
+  if (partnersClient.pendingTrades.length || marketClient.pendingOrders.size) {
+    throw new Error('Есть заявка с неизвестным результатом; дождитесь ответа брокера или переподключите соответствующий канал');
+  }
   const route = settings.executionRoute || 'auto';
-  const selectedRoute = route === 'auto' ? (partnersClient.authenticated ? 'partners' : 'market') : route;
+  const partnersUsable = partnersClient.authenticated && (mode === 'DEMO' || Boolean(partnersClient.userData?.real?.login));
+  const selectedRoute = route === 'auto' ? (partnersUsable ? 'partners' : 'market') : route;
   if (selectedRoute === 'partners' && !partnersClient.authenticated) throw new Error('Выбран Partners WS, но он не подключён; fallback запрещён');
   if (selectedRoute === 'market' && !marketClient.authenticated) throw new Error('Выбран Market WS, но он не подключён');
   if (!['partners', 'market'].includes(selectedRoute)) throw new Error(`Неизвестный маршрут исполнения: ${route}`);
@@ -280,9 +284,8 @@ function handleClosedDeal(deal, source) {
     pushLog('warn', `Получено закрытие без ID сделки (${source}); результат не применён к Money Manager`);
     return;
   }
-  const alreadyProcessed = storage.hasClosedDeal(deal);
+  if (storage.hasClosedDeal(deal)) return;
   storage.upsertClosedDeal(deal);
-  if (alreadyProcessed) return;
 
   if (deal.netProfit == null || deal.resultStatus === 'unknown') {
     pushLog('warn', `Закрытие сделки ${deal.id}: брокер не сообщил однозначный финансовый результат; Money Manager не изменён`);
@@ -499,6 +502,9 @@ function registerIpc() {
 
   ipcMain.handle('app:update-settings', async (_ev, patch) => {
     const prev = storage.getSettings();
+    if (patch?.accountMode && patch.accountMode !== prev.accountMode && tradeInFlight) {
+      throw new Error('Нельзя переключать счёт, пока заявка находится в обработке');
+    }
     const next = storage.saveSettings(patch || {});
     syncMoneyManagers(next);
     persistMoneyManagerState('DEMO');
