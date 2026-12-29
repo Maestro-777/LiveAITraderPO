@@ -1,0 +1,10 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const source = path.join(__dirname, '..', 'node_modules', 'lightweight-charts', 'dist', 'lightweight-charts.standalone.production.js');
+const targetDir = path.join(__dirname, '..', 'src', 'renderer', 'vendor');
+const target = path.join(targetDir, 'lightweight-charts.standalone.production.js');
+if (!fs.existsSync(source)) throw new Error('lightweight-charts dependency is missing; run npm ci first');
+fs.mkdirSync(targetDir, { recursive: true });
+fs.copyFileSync(source, target);
+process.stdout.write('Prepared Tauri renderer asset: ' + target + '\n');
