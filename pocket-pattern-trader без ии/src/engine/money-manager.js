@@ -3,7 +3,9 @@
 function round2(v) {
   const n = Number(v);
   if (!Number.isFinite(n) || n <= 0) throw new Error('Сумма ставки должна быть конечным положительным числом');
-  return Math.max(0.01, Math.round((n + Number.EPSILON) * 100) / 100);
+  const rounded = Math.round((n + Number.EPSILON) * 100) / 100;
+  if (rounded <= 0) throw new Error('Минимальная точность ставки — 0.01');
+  return rounded;
 }
 
 function fibAt(index) {
