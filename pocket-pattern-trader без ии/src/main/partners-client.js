@@ -21,9 +21,9 @@ function normalizeNetProfit(rawDeal) {
 
   if (outcome === 'draw' || outcome === 'tie') return 0;
   if (outcome === 'loss' || outcome === 'lose') return rawProfit != null && rawProfit < 0 ? rawProfit : -amount;
-  if (rawProfit == null) return 0;
+  if (rawProfit == null) return null;
   if (rawProfit < 0) return rawProfit;
-  if (rawProfit === 0) return 0;
+  if (rawProfit === 0) return outcome === 'win' ? 0 : null;
   if (amount > 0 && Math.abs(rawProfit - amount) <= 1e-6) return 0;
   if (amount > 0 && pct != null && pct > 0) {
     const expectedNet = (amount * pct) / 100;
@@ -328,6 +328,7 @@ class PartnersClient extends EventEmitter {
             amount: num(item.amount) ?? 0,
             netProfit,
             profit: netProfit,
+            resultStatus: netProfit == null ? 'unknown' : (netProfit > 0 ? 'win' : netProfit < 0 ? 'loss' : 'draw'),
             payout: num(item.percentProfit ?? item.payout),
             openPrice: num(item.openPrice),
             closePrice: num(item.closePrice),
