@@ -44,3 +44,20 @@ This is a staged migration. The existing Electron app remains intact until the T
 The Rust capture changes have not yet been compiled or exercised against a live Pocket Option login. The renderer still expects the Electron-provided `window.pocketApp` bridge. The sidecar, credential persistence/handoff, and broker reconnection are not implemented. Packaging is disabled.
 
 **This scaffold is not runnable as a trading application and must not be used for live or demo trading.** Keep Electron as the runnable application until the complete Tauri path passes its build and integration checks.
+
+
+## Backend extraction milestone (in progress)
+
+- Added `src/backend/sidecar.js`, a Node.js process containing the existing trading engine and IPC command handlers, adapted to a loopback HTTP RPC + Server-Sent Events transport.
+- The sidecar binds to `127.0.0.1` on an OS-assigned port and requires a fresh 64-character per-launch bearer secret for RPC and event-stream access. It prints only its readiness port to stdout; stderr is suppressed by the Tauri launcher.
+- Tauri now starts the sidecar during application setup, waits for a JSON readiness handshake, stores the child process for shutdown, and exposes the port/token only to the main webview.
+- Added development scripts `npm run start:sidecar` and `npm run check:sidecar`.
+- Windows CI now runs the existing Node test suite, checks sidecar JavaScript syntax, and runs `cargo check`.
+
+### Remaining blockers after this milestone
+
+- The renderer compatibility bridge still needs to be committed to this migration branch and loaded before `app.js`. Until then, the current renderer cannot operate in Tauri.
+- The login capture event must be forwarded from the Rust webview to the sidecar and verified against live Pocket Option authentication.
+- The packaged build still needs a bundled Node runtime and the local Lightweight Charts asset; the current Tauri bundle is not yet a distributable installer.
+- Add a process-health monitor/restart or visible fatal-state behavior if the Node sidecar exits after startup.
+- Run end-to-end Windows tests for login, DEMO connection, charts, scanning, pattern import/export, and trade-result accounting before considering release.
