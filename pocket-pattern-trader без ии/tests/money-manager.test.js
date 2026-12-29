@@ -73,3 +73,13 @@ test('Fibonacci advances +1 on loss and steps back -2 on win', () => {
   mm.onTradeResult(40); // step 4 -> 2 (2x)
   assert.equal(mm.getNextAmount(), 20);
 });
+
+test('MoneyManager preserves fractional stakes below one unit', () => {
+  const mm = new MoneyManager({ strategy: 'fixed', baseBet: 0.25 });
+  assert.equal(mm.getNextAmount(), 0.25);
+});
+
+test('MoneyManager rejects zero and negative base stakes', () => {
+  assert.throws(() => new MoneyManager({ baseBet: 0 }), /положительной/);
+  assert.throws(() => new MoneyManager({ baseBet: -2 }), /положительной/);
+});
