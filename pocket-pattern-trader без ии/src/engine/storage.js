@@ -177,6 +177,15 @@ class AppStorage {
     return ledger;
   }
 
+  hasClosedDeal(deal) {
+    if (!deal || (!deal.id && !deal.requestId)) return false;
+    const ledger = this.getTradeLedger();
+    return ledger.closedDeals.some((d) =>
+      (deal.id && d.id && String(d.id) === String(deal.id)) ||
+      (deal.requestId && d.requestId && String(d.requestId) === String(deal.requestId))
+    );
+  }
+
   upsertClosedDeal(deal) {
     if (!deal || (!deal.id && !deal.requestId)) return this.getTradeLedger();
     const ledger = this.getTradeLedger();
