@@ -21,9 +21,9 @@ function normalizeNetProfit(rawDeal) {
 
   if (outcome === 'draw' || outcome === 'tie') return 0;
   if (outcome === 'loss' || outcome === 'lose') return rawProfit != null && rawProfit < 0 ? rawProfit : -amount;
-  if (rawProfit == null) return 0;
+  if (rawProfit == null) return null;
   if (rawProfit < 0) return rawProfit;
-  if (rawProfit === 0) return outcome === 'win' ? 0 : -amount;
+  if (rawProfit === 0) return outcome === 'win' ? 0 : null;
   if (amount > 0 && Math.abs(rawProfit - amount) <= 1e-6) return 0;
   if (amount > 0 && pct != null && pct > 0) {
     const expectedNet = (amount * pct) / 100;
@@ -328,6 +328,7 @@ class PartnersClient extends EventEmitter {
             amount: num(item.amount) ?? 0,
             netProfit,
             profit: netProfit,
+            resultStatus: netProfit == null ? 'unknown' : (netProfit > 0 ? 'win' : netProfit < 0 ? 'loss' : 'draw'),
             payout: num(item.percentProfit ?? item.payout),
             openPrice: num(item.openPrice),
             closePrice: num(item.closePrice),
@@ -349,10 +350,13 @@ class PartnersClient extends EventEmitter {
   _popPending(accountMode, requestId = null) {
     let idx = -1;
     if (requestId) {
-      idx = this.pendingTrades.findIndex((p) => p.requestId === String(requestId));
-    }
-    if (idx < 0) {
-      idx = this.pendingTrades.findIndex((p) => p.accountMode === accountMode);
+      idx = this.pendingTrades.findIndex((p) => p.requestId === String(requestId) && p.accountMode === accountMode);
+    } else {
+      const candidates = this.pendingTrades
+        .map((p, index) => ({ p, index }))
+        .filter(({ p }) => p.accountMode === accountMode);
+      // Without a broker request ID, only a single outstanding order can be correlated safely.
+      if (candidates.length === 1) idx = candidates[0].index;
     }
     if (idx < 0) return null;
     const [item] = this.pendingTrades.splice(idx, 1);
@@ -365,9 +369,14 @@ class PartnersClient extends EventEmitter {
       throw new Error('Partners WebSocket не подключён или не авторизован');
     }
     const mode = String(accountMode).toUpperCase() === 'REAL' ? 'REAL' : 'DEMO';
+    if (this.pendingTrades.some((p) => p.accountMode === mode)) {
+      throw new Error(`Для счёта ${mode} уже есть неподтверждённая заявка; дождитесь ответа или переподключитесь`);
+    }
+    const stake = Number(amount);
+    if (!Number.isFinite(stake) || stake <= 0) throw new Error('Некорректная сумма сделки');
     const body = {
       asset: String(asset),
-      amount: Number(amount),
+      amount: Math.round((stake + Number.EPSILON) * 100) / 100,
       action: action === 'put' ? 'put' : 'call',
       time: Math.max(5, Math.floor(Number(duration) || 60))
     };
@@ -383,9 +392,14 @@ class PartnersClient extends EventEmitter {
 
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        const idx = this.pendingTrades.findIndex((p) => p.requestId === requestId);
-        if (idx >= 0) this.pendingTrades.splice(idx, 1);
-        reject(new Error('Таймаут подтверждения сделки Partners API (25с)'));
+        const pending = this.pendingTrades.find((p) => p.requestId === requestId);
+        if (pending) {
+          // Keep an unresolved tombstone: a late broker acknowledgement must never be
+          // assigned to a later order when the protocol omits requestId.
+          pending.timedOut = true;
+          pending.timer = null;
+        }
+        reject(new Error('Таймаут подтверждения сделки Partners API (25с). Результат неизвестен; новая заявка заблокирована до ответа или переподключения.'));
       }, 25000);
 
       this.pendingTrades.push({

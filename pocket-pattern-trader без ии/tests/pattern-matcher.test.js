@@ -76,3 +76,13 @@ test('findBestPatternMatch respects timeframe and enabled flag', () => {
   assert.equal(found.bestMatched.patternId, 'good');
   assert.equal(found.bestMatched.direction, 'call');
 });
+
+test('matchOnClosedOnly excludes the last candle even when window length is exact', () => {
+  const candles = makeCandles([1.100, 1.101, 1.102]);
+  const pattern = {
+    id: 'closed-only', name: 'Closed only', direction: 'call',
+    threshold: 80, timeframe: 60, enabled: true,
+    features: extractPatternFeatures(candles)
+  };
+  assert.equal(matchPattern(pattern, candles, { matchOnClosedOnly: true }), null);
+});

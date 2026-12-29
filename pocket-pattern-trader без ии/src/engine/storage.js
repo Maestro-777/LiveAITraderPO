@@ -72,6 +72,7 @@ class AppStorage {
       realTradingConfirmed: false,
       autoTradeEnabled: false,
       amount: 1,
+      minTradeAmount: 1,
       defaultExpiration: 60,
       mmStrategy: 'fixed',
       mmMultiplier: 2.1,
@@ -177,6 +178,15 @@ class AppStorage {
     return ledger;
   }
 
+  hasClosedDeal(deal) {
+    if (!deal || (!deal.id && !deal.requestId)) return false;
+    const ledger = this.getTradeLedger();
+    return ledger.closedDeals.some((d) =>
+      (deal.id && d.id && String(d.id) === String(deal.id)) ||
+      (deal.requestId && d.requestId && String(d.requestId) === String(deal.requestId))
+    );
+  }
+
   upsertClosedDeal(deal) {
     if (!deal || (!deal.id && !deal.requestId)) return this.getTradeLedger();
     const ledger = this.getTradeLedger();
@@ -241,12 +251,17 @@ class AppStorage {
       let wins = 0;
       let losses = 0;
       let draws = 0;
+      let unknown = 0;
       let netProfit = 0;
       let invested = 0;
       for (const d of items) {
         const amt = Number(d.amount) || 0;
-        const profit = Number(d.netProfit ?? d.profit ?? 0);
         invested += amt;
+        if (d.resultStatus === 'unknown' || (d.netProfit == null && d.profit == null)) {
+          unknown += 1;
+          continue;
+        }
+        const profit = Number(d.netProfit ?? d.profit ?? 0);
         netProfit += profit;
         if (profit > 0) wins += 1;
         else if (profit < 0) losses += 1;
@@ -258,6 +273,7 @@ class AppStorage {
         wins,
         losses,
         draws,
+        unknown,
         invested: Number(invested.toFixed(2)),
         netProfit: Number(netProfit.toFixed(2)),
         winRate: decided > 0 ? Number(((wins / decided) * 100).toFixed(1)) : 0

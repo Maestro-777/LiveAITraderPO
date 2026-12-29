@@ -181,95 +181,126 @@ async function evaluateSymbolPatterns(symbol, candles, isNewCandle = false) {
   await tryExecuteSignal(symbol, payout, evalRes.bestMatched);
 }
 
-async function tryExecuteSignal(symbol, payout, match) {
-  if (tradeInFlight) return;
+async function executeTrade({ asset, action, amount, duration, patternId = null, patternName = null, matchScore = null, source = 'manual', barTime = null }) {
+  if (tradeInFlight) throw new Error('Предыдущая заявка ещё обрабатывается');
   const settings = storage.getSettings();
-  const mode = String(settings.accountMode || 'DEMO').toUpperCase();
-
-  if (mode === 'REAL' && !settings.realTradingConfirmed) {
-    pushLog('warn', `Сигнал ${symbol} (${match.patternName} ${match.score}%) пропущен: не подтверждён REAL режим`);
-    return;
-  }
-
-  if (payout < (settings.minPayout || 0)) {
-    return;
-  }
+  const mode = String(settings.accountMode || 'DEMO').toUpperCase() === 'REAL' ? 'REAL' : 'DEMO';
+  const symbol = String(asset || '').trim();
+  const direction = action === 'put' ? 'put' : action === 'call' ? 'call' : null;
+  const stakeRaw = Number(amount);
+  const stake = Math.round((stakeRaw + Number.EPSILON) * 100) / 100;
+  const seconds = Math.max(5, Math.floor(Number(duration) || Number(settings.defaultExpiration) || 60));
+  if (!symbol) throw new Error('Не выбран торговый актив');
+  if (!direction) throw new Error('Направление сделки должно быть call или put');
+  if (!Number.isFinite(stakeRaw) || stakeRaw <= 0 || !Number.isFinite(stake) || stake <= 0) throw new Error('Сумма сделки должна быть положительным числом');
+  const minStake = Math.max(0.01, Number(settings.minTradeAmount) || 1);
+  if (stake < minStake) throw new Error(`Минимальная ставка для этого приложения: ${minStake}; сумма не будет автоматически увеличена`);
+  if (mode === 'REAL' && !settings.realTradingConfirmed) throw new Error('Подтвердите разрешение торговли на REAL счёте');
 
   const stats = storage.computeStatistics(mode);
-  if (stats.openCount >= (settings.maxOpenDeals || 3)) {
-    return;
+  const maxOpen = Math.max(1, Math.floor(Number(settings.maxOpenDeals) || 3));
+  if (stats.openCount >= maxOpen) throw new Error(`Достигнут лимит открытых сделок: ${maxOpen}`);
+  if (settings.dailyStopLoss > 0 && stats.today.netProfit <= -Math.abs(Number(settings.dailyStopLoss))) {
+    storage.saveSettings({ autoTradeEnabled: false }); emitFullState();
+    throw new Error('Достигнут дневной Stop-Loss; новые сделки заблокированы');
+  }
+  if (settings.dailyTakeProfit > 0 && stats.today.netProfit >= Math.abs(Number(settings.dailyTakeProfit))) {
+    storage.saveSettings({ autoTradeEnabled: false }); emitFullState();
+    throw new Error('Достигнут дневной Take-Profit; новые сделки заблокированы');
   }
 
-  if (settings.dailyStopLoss > 0 && stats.today.netProfit <= -Math.abs(settings.dailyStopLoss)) {
-    storage.saveSettings({ autoTradeEnabled: false });
-    pushLog('warn', `Автоторговля остановлена: достигнут дневной Stop-Loss (${stats.today.netProfit})`);
-    emitFullState();
-    return;
+  const assetInfo = getMergedAssets().find((item) => item.symbol === symbol);
+  const payout = Number(assetInfo?.payout) || 0;
+  if (Number(settings.minPayout) > 0 && payout < Number(settings.minPayout)) throw new Error(`Payout ${payout}% ниже минимального ${settings.minPayout}%`);
+
+  if (partnersClient.pendingTrades.length || marketClient.pendingOrders.size) {
+    throw new Error('Есть заявка с неизвестным результатом; дождитесь ответа брокера или переподключите соответствующий канал');
   }
-  if (settings.dailyTakeProfit > 0 && stats.today.netProfit >= Math.abs(settings.dailyTakeProfit)) {
-    storage.saveSettings({ autoTradeEnabled: false });
-    pushLog('info', `Автоторговля остановлена: достигнут дневной Take-Profit (+${stats.today.netProfit})`);
-    emitFullState();
-    return;
+  const route = settings.executionRoute || 'auto';
+  const partnersUsable = partnersClient.authenticated && (mode === 'DEMO' || Boolean(partnersClient.userData?.real?.login));
+  const selectedRoute = route === 'auto' ? (partnersUsable ? 'partners' : 'market') : route;
+  if (selectedRoute === 'partners' && !partnersClient.authenticated) throw new Error('Выбран Partners WS, но он не подключён; fallback запрещён');
+  if (selectedRoute === 'market' && !marketClient.authenticated) throw new Error('Выбран Market WS, но он не подключён');
+  if (!['partners', 'market'].includes(selectedRoute)) throw new Error(`Неизвестный маршрут исполнения: ${route}`);
+
+  const knownBalance = selectedRoute === 'partners'
+    ? (mode === 'REAL' ? partnersClient.balances.real : partnersClient.balances.demo)
+    : (mode === 'REAL' ? marketClient.balances.real : marketClient.balances.demo);
+  if (knownBalance != null && Number.isFinite(Number(knownBalance)) && stake > Number(knownBalance)) {
+    throw new Error(`Ставка ${stake} превышает доступный баланс ${knownBalance}`);
   }
 
-  const cooldown = pairCooldowns.get(symbol);
-  const now = Date.now();
-  if (cooldown) {
-    if (match.barTime && cooldown.lastBarTime === match.barTime) return;
-    if (now - cooldown.lastTradeAtMs < (settings.cooldownSec || 60) * 1000) return;
+  const cooldown = pairCooldowns.get(symbol), now = Date.now();
+  if (source === 'auto' && cooldown) {
+    if (barTime && cooldown.lastBarTime === barTime) throw new Error('Сигнал на этой свече уже обработан');
+    if (now - cooldown.lastTradeAtMs < Math.max(0, Number(settings.cooldownSec) || 60) * 1000) throw new Error('Не завершён cooldown для этого актива');
   }
-
-  if (simulationActive) {
-    pairCooldowns.set(symbol, { lastTradeAtMs: now, lastBarTime: match.barTime });
-    pushLog('info', `[SIM] Совпадение паттерна "${match.patternName}" (${match.score}%) на ${symbol} → ${match.direction.toUpperCase()}`);
-    return;
+  if (simulationActive && source === 'auto') {
+    pairCooldowns.set(symbol, { lastTradeAtMs: now, lastBarTime: barTime });
+    pushLog('info', `[SIM] Совпадение паттерна "${patternName}" (${matchScore}%) на ${symbol} → ${direction.toUpperCase()}`);
+    return { ok: true, simulated: true };
   }
 
   tradeInFlight = true;
   try {
-    pairCooldowns.set(symbol, { lastTradeAtMs: now, lastBarTime: match.barTime });
-    const amount = getActiveMoneyManager().getNextAmount();
-    const duration = Math.max(5, Number(match.expiration) || Number(settings.defaultExpiration) || Number(settings.timeframe) || 60);
-
-    pushLog('info', `Вход ${mode}: ${symbol} ${match.direction.toUpperCase()} $${amount} (${duration}с) | Паттерн "${match.patternName}" (${match.score}%)`);
-
-    const route = settings.executionRoute || 'auto';
-    let res;
-    if ((route === 'partners' || (route === 'auto' && partnersClient.authenticated)) && partnersClient.authenticated) {
-      res = await partnersClient.openTrade({
-        asset: symbol,
-        action: match.direction,
-        amount,
-        duration,
-        accountMode: mode,
-        patternId: match.patternId,
-        patternName: match.patternName,
-        matchScore: match.score
-      });
-    } else if (marketClient.authenticated) {
-      res = await marketClient.openOrder({
-        asset: symbol,
-        action: match.direction,
-        amount,
-        duration,
-        patternId: match.patternId,
-        patternName: match.patternName,
-        matchScore: match.score
-      });
-    } else {
-      throw new Error('Нет активного подключения к Partners WS или Market WS для открытия сделки');
-    }
-
+    pushLog('info', `Вход ${mode}: ${symbol} ${direction.toUpperCase()} $${stake} (${seconds}с) | ${selectedRoute.toUpperCase()}`);
+    const args = { asset: symbol, action: direction, amount: stake, duration: seconds, patternId, patternName, matchScore };
+    const res = selectedRoute === 'partners'
+      ? await partnersClient.openTrade({ ...args, accountMode: mode })
+      : await marketClient.openOrder(args);
     if (res?.deal) {
       storage.upsertOpenDeal(res.deal);
+      if (source === 'auto') pairCooldowns.set(symbol, { lastTradeAtMs: now, lastBarTime: barTime });
       emitFullState();
     }
-  } catch (err) {
-    pushLog('error', `Ошибка открытия сделки ${symbol}: ${err.message}`);
+    return res;
   } finally {
     tradeInFlight = false;
   }
+}
+
+async function tryExecuteSignal(symbol, payout, match) {
+  const settings = storage.getSettings();
+  if (!settings.autoTradeEnabled || !match) return;
+  try {
+    await executeTrade({
+      asset: symbol, action: match.direction, amount: getActiveMoneyManager().getNextAmount(),
+      duration: match.expiration, patternId: match.patternId, patternName: match.patternName,
+      matchScore: match.score, source: 'auto', barTime: match.barTime
+    });
+  } catch (err) {
+    if (!/cooldown|свече уже обработан/i.test(err.message)) pushLog('warn', `Сигнал ${symbol} пропущен: ${err.message}`);
+  }
+}
+
+
+function persistMoneyManagerState(mode) {
+  const settings = storage.getSettings();
+  const states = settings.moneyManagerStates && typeof settings.moneyManagerStates === 'object'
+    ? settings.moneyManagerStates : {};
+  storage.saveSettings({ moneyManagerStates: { ...states, [mode]: moneyManagers[mode].getPersistentState() } });
+}
+
+function handleClosedDeal(deal, source) {
+  if (!deal || (!deal.id && !deal.requestId)) {
+    pushLog('warn', `Получено закрытие без ID сделки (${source}); результат не применён к Money Manager`);
+    return;
+  }
+  if (storage.hasClosedDeal(deal)) return;
+  storage.upsertClosedDeal(deal);
+
+  if (deal.netProfit == null || deal.resultStatus === 'unknown') {
+    pushLog('warn', `Закрытие сделки ${deal.id}: брокер не сообщил однозначный финансовый результат; Money Manager не изменён`);
+    emitFullState();
+    return;
+  }
+  const modeKey = deal.accountMode === 'REAL' ? 'REAL' : 'DEMO';
+  const mmState = moneyManagers[modeKey].onTradeResult(deal.netProfit, deal.amount);
+  persistMoneyManagerState(modeKey);
+  const sign = deal.netProfit > 0 ? '+' : '';
+  const mmNote = mmState.strategy !== 'fixed' ? ` | MM шаг ${mmState.step}: ${mmState.nextAmount}` : '';
+  pushLog(deal.netProfit >= 0 ? 'info' : 'warn', `Сделка закрыта (${source}): ${deal.asset} ${sign}${deal.netProfit}${mmNote}`);
+  emitFullState();
 }
 
 function wireBrokerClients() {
@@ -284,15 +315,7 @@ function wireBrokerClients() {
     pushLog('info', `Сделка открыта (Partners WS): ${deal.asset} ${deal.action.toUpperCase()} $${deal.amount}`);
     emitFullState();
   });
-  partnersClient.on('tradeClosed', (deal) => {
-    storage.upsertClosedDeal(deal);
-    const modeKey = deal.accountMode === 'REAL' ? 'REAL' : 'DEMO';
-    const mmState = moneyManagers[modeKey].onTradeResult(deal.netProfit, deal.amount);
-    const sign = deal.netProfit > 0 ? '+' : '';
-    const mmNote = mmState.strategy !== 'fixed' ? ` | MM шаг ${mmState.step}: $${mmState.nextAmount}` : '';
-    pushLog(deal.netProfit >= 0 ? 'info' : 'warn', `Сделка закрыта: ${deal.asset} ${sign}${deal.netProfit}${mmNote}`);
-    emitFullState();
-  });
+  partnersClient.on('tradeClosed', (deal) => handleClosedDeal(deal, 'Partners WS'));
   partnersClient.on('tradeError', (info) => {
     pushLog('error', `Partners WS отклонил сделку (${info.accountMode}): ${info.error}`);
   });
@@ -322,15 +345,7 @@ function wireBrokerClients() {
     pushLog('info', `Сделка открыта (Market WS): ${deal.asset} ${deal.action.toUpperCase()} $${deal.amount}`);
     emitFullState();
   });
-  marketClient.on('tradeClosed', (deal) => {
-    storage.upsertClosedDeal(deal);
-    const modeKey = deal.accountMode === 'REAL' ? 'REAL' : 'DEMO';
-    const mmState = moneyManagers[modeKey].onTradeResult(deal.netProfit, deal.amount);
-    const sign = deal.netProfit > 0 ? '+' : '';
-    const mmNote = mmState.strategy !== 'fixed' ? ` | MM шаг ${mmState.step}: $${mmState.nextAmount}` : '';
-    pushLog(deal.netProfit >= 0 ? 'info' : 'warn', `Сделка закрыта: ${deal.asset} ${sign}${deal.netProfit}${mmNote}`);
-    emitFullState();
-  });
+  marketClient.on('tradeClosed', (deal) => handleClosedDeal(deal, 'Market WS'));
   marketClient.on('openDealsSnapshot', (list) => {
     storage.replaceOpenDeals(list, marketClient.accountMode);
     emitFullState();
@@ -489,8 +504,13 @@ function registerIpc() {
 
   ipcMain.handle('app:update-settings', async (_ev, patch) => {
     const prev = storage.getSettings();
+    if (patch?.accountMode && patch.accountMode !== prev.accountMode && (tradeInFlight || partnersClient.pendingTrades.length || marketClient.pendingOrders.size)) {
+      throw new Error('Нельзя переключать счёт, пока заявка находится в обработке');
+    }
     const next = storage.saveSettings(patch || {});
     syncMoneyManagers(next);
+    persistMoneyManagerState('DEMO');
+    persistMoneyManagerState('REAL');
     if (prev.accountMode !== next.accountMode) {
       pushLog('info', `Переключение счёта: ${prev.accountMode} → ${next.accountMode}`);
       if (marketClient.authenticated || marketClient.connected) {
@@ -599,20 +619,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('app:manual-trade', async (_ev, { asset, action, amount, duration }) => {
-    const settings = storage.getSettings();
-    const mode = settings.accountMode || 'DEMO';
-    if (mode === 'REAL' && !settings.realTradingConfirmed) {
-      throw new Error('Подтвердите разрешение торговли на REAL счёте в панели управления');
-    }
-    const route = settings.executionRoute || 'auto';
-    if ((route === 'partners' || (route === 'auto' && partnersClient.authenticated)) && partnersClient.authenticated) {
-      const res = await partnersClient.openTrade({ asset, action, amount, duration, accountMode: mode });
-      if (res?.deal) storage.upsertOpenDeal(res.deal);
-      emitFullState();
-      return res;
-    }
-    const res = await marketClient.openOrder({ asset, action, amount, duration });
-    if (res?.deal) storage.upsertOpenDeal(res.deal);
+    const res = await executeTrade({ asset, action, amount, duration, source: 'manual' });
     emitFullState();
     return res;
   });
@@ -637,6 +644,8 @@ function registerIpc() {
   ipcMain.handle('app:reset-mm', () => {
     const mm = getActiveMoneyManager();
     mm.reset();
+    const mode = String(storage.getSettings().accountMode || 'DEMO').toUpperCase() === 'REAL' ? 'REAL' : 'DEMO';
+    persistMoneyManagerState(mode);
     pushLog('info', `Серия Money Management (${mm.getState().shortName}) сброшена к базовой ставке $${mm.baseBet}`);
     emitFullState();
     return { ok: true };
@@ -646,6 +655,9 @@ function registerIpc() {
 app.whenReady().then(() => {
   storage = new AppStorage(path.join(app.getPath('userData'), 'data'));
   syncMoneyManagers(storage.getSettings());
+  const savedMmStates = storage.getSettings().moneyManagerStates || {};
+  if (savedMmStates.DEMO) moneyManagers.DEMO.restoreState(savedMmStates.DEMO);
+  if (savedMmStates.REAL) moneyManagers.REAL.restoreState(savedMmStates.REAL);
   wireBrokerClients();
   registerIpc();
   createMainWindow();
