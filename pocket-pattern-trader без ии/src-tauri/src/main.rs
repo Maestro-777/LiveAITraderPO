@@ -27,7 +27,10 @@ struct CapturedAuth {
 }
 
 #[tauri::command]
-fn open_auth_capture(app: AppHandle) -> Result<(), String> {
+fn open_auth_capture(caller: WebviewWindow, app: AppHandle) -> Result<(), String> {
+    if caller.label() != "main" {
+        return Err("Only the main application window can open the login window".into());
+    }
     if let Some(window) = app.get_webview_window("auth-capture") {
         window.set_focus().map_err(|e| e.to_string())?;
         return Ok(());
@@ -171,7 +174,10 @@ fn auth_captured(
 }
 
 #[tauri::command]
-fn take_captured_auth(state: State<'_, AppState>) -> Result<Option<CapturedAuth>, String> {
+fn take_captured_auth(caller: WebviewWindow, state: State<'_, AppState>) -> Result<Option<CapturedAuth>, String> {
+    if caller.label() != "main" {
+        return Err("Captured credentials are available only to the main application window".into());
+    }
     let mut current = state.captured_auth.lock().map_err(|e| e.to_string())?;
     Ok(current.take())
 }
