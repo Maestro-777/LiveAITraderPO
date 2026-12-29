@@ -13,6 +13,8 @@
       <span id="connDot" class="dot"></span><span id="connText">Не подключено</span>
     </div>
     <div class="spacer"></div>
+    <span id="versionText" class="muted small"></span>
+    <button id="updateBtn" class="btn ghost" title="Проверить и установить новую версию программы">Проверить обновления</button>
     <div class="balance" id="balanceText">—</div>
     <button id="loginBtn" class="btn ghost">Войти в Pocket Option</button>
     <select id="accountSelect" class="select">
@@ -36,15 +38,35 @@
       <div class="chart-layout">
         <div class="chart-col">
           <div class="toolbar">
-            <input id="pairSearch" class="input" placeholder="Поиск пары…" />
-            <select id="pairSelect" class="select wide"></select>
-            <select id="tfSelect" class="select"></select>
-            <span id="pairPayout" class="muted"></span>
+            <button id="pairBtn" class="btn pair-btn" type="button"><span id="pairName">Выберите пару</span> <span id="pairPayout" class="payout"></span> ▾</button>
+            <button id="viewBtn" class="btn" type="button" title="Тип графика, таймфрейм, настройки"><span id="viewIcon"></span> <span id="tfLabel">M1</span> ▾</button>
           </div>
           <div class="chart-wrap">
             <div id="chart"></div>
             <div id="overlay"></div>
             <div id="chartHint" class="chart-hint hidden"></div>
+            <div id="candleTimer" class="candle-timer hidden"></div>
+            <div id="viewPanel" class="popover hidden">
+              <div class="pop-title">Тип графика</div>
+              <div class="ctypes">
+                <button type="button" class="ctype" data-ctype="line"><svg viewBox="0 0 48 32"><path d="M2 28 L14 16 L22 21 L34 8 L46 3 L46 30 L2 30 Z" fill="currentColor" opacity=".25"/><path d="M2 28 L14 16 L22 21 L34 8 L46 3" fill="none" stroke="currentColor" stroke-width="2.5"/></svg><span>Line</span></button>
+                <button type="button" class="ctype" data-ctype="candles"><svg viewBox="0 0 48 32"><g fill="currentColor"><rect x="7" y="11" width="7" height="12" rx="1"/><rect x="10" y="7" width="1.5" height="20"/><rect x="20" y="9" width="7" height="9" rx="1"/><rect x="23" y="5" width="1.5" height="17"/><rect x="33" y="4" width="7" height="16" rx="1"/><rect x="36" y="1" width="1.5" height="24"/><rect x="4" y="29" width="40" height="2"/></g></svg><span>Candles</span></button>
+                <button type="button" class="ctype" data-ctype="bars"><svg viewBox="0 0 48 32"><g fill="currentColor"><rect x="10" y="8" width="2" height="18"/><rect x="6" y="20" width="4" height="2"/><rect x="12" y="11" width="4" height="2"/><rect x="23" y="5" width="2" height="18"/><rect x="19" y="15" width="4" height="2"/><rect x="25" y="8" width="4" height="2"/><rect x="36" y="2" width="2" height="22"/><rect x="32" y="18" width="4" height="2"/><rect x="38" y="5" width="4" height="2"/><rect x="4" y="29" width="40" height="2"/></g></svg><span>Bars</span></button>
+                <button type="button" class="ctype" data-ctype="heikin"><svg viewBox="0 0 48 32"><g fill="currentColor"><rect x="6" y="3" width="8" height="12" rx="1"/><rect x="9.5" y="15" width="1.5" height="5"/><rect x="20" y="8" width="8" height="10" rx="1"/><rect x="23.5" y="18" width="1.5" height="4"/><rect x="34" y="11" width="8" height="10" rx="1"/><rect x="37.5" y="21" width="1.5" height="4"/><rect x="4" y="29" width="40" height="2"/></g></svg><span>Heikin Ashi</span></button>
+              </div>
+              <div class="pop-title">Таймфрейм</div>
+              <div class="tfs" id="tfGrid"></div>
+              <div class="pop-row"><div class="pop-title">Настройки</div><button type="button" id="colorsToggle" class="link">Свои цвета свечей</button></div>
+              <div id="colorsBox" class="colors hidden">
+                <label>Рост <input type="color" id="upColor" /></label>
+                <label>Падение <input type="color" id="downColor" /></label>
+                <button type="button" id="colorsReset" class="btn sm ghost">Сбросить</button>
+              </div>
+              <label class="switch"><input type="checkbox" id="optTimer" /><span class="slider"></span>Таймер до закрытия свечи</label>
+              <label class="switch"><input type="checkbox" id="optAutoscroll" /><span class="slider"></span>Автопрокрутка к новым свечам</label>
+              <label class="switch"><input type="checkbox" id="optSnap" /><span class="slider"></span>Привязка курсора к ценам свечей</label>
+              <p class="muted small">Heikin Ashi и Line — только вид. Паттерн всегда сохраняется из настоящих свечей брокера.</p>
+            </div>
           </div>
         </div>
         <aside class="side">
@@ -111,9 +133,14 @@
         <fieldset>
           <legend>Поиск совпадений</legend>
           <label>Порог совпадения, %<input name="threshold" class="input" type="number" min="50" max="100" step="0.5" /></label>
-          <label>Минимальная выплата пары, %<input name="minPayout" class="input" type="number" min="0" max="100" /></label>
-          <label>Сколько пар сканировать<input name="maxPairs" class="input" type="number" min="1" max="100" /></label>
           <label>Макс. задержка сигнала, сек<input name="maxSignalDelaySec" class="input" type="number" min="1" max="120" /></label>
+        </fieldset>
+        <fieldset>
+          <legend>Пары для анализа</legend>
+          <div class="row"><span id="scanCount" class="muted">Не выбрано</span><button type="button" id="scanPickBtn" class="btn sm">Выбрать пары…</button></div>
+          <div id="scanList" class="scan-list"></div>
+          <label>Торговать при выплате от, %<input name="minTradePayout" class="input" type="number" min="0" max="100" /></label>
+          <p class="muted small">Анализ идёт по всем выбранным парам. Если выплата пары ниже порога, бот только ищет совпадения и пишет их в журнал, а сделки откроет, когда выплата поднимется до порога.</p>
         </fieldset>
         <fieldset>
           <legend>Управление ставкой</legend>
@@ -149,6 +176,34 @@
       <div id="logList" class="log"></div>
     </section>
   </main>
+
+  <div id="assetModal" class="modal hidden">
+    <div class="modal-box">
+      <div class="asset-cats" id="assetCats">
+        <button type="button" class="cat active" data-cat="currency"><span>$</span>Валюты</button>
+        <button type="button" class="cat" data-cat="crypto"><span>₿</span>Криптовалюты</button>
+        <button type="button" class="cat" data-cat="commodity"><span>◍</span>Сырьё</button>
+        <button type="button" class="cat" data-cat="stock"><span>▤</span>Акции</button>
+        <button type="button" class="cat" data-cat="index"><span>◔</span>Индексы</button>
+        <button type="button" class="cat" data-cat="fav"><span>☆</span>Избранное</button>
+        <button type="button" class="cat" data-cat="all"><span>≡</span>Все активы</button>
+      </div>
+      <div class="asset-main">
+        <div class="asset-head">
+          <input id="assetSearch" class="input" placeholder="Поиск" />
+          <button type="button" id="assetClose" class="btn ghost">✕</button>
+        </div>
+        <div class="asset-cols"><span id="assetColName">Актив</span><button type="button" id="payoutSort" class="link">Выплата ▾</button></div>
+        <div id="assetList" class="asset-list"></div>
+        <div id="assetFooter" class="asset-footer hidden">
+          <span id="assetPicked" class="muted"></span>
+          <span class="spacer"></span>
+          <button type="button" id="assetClear" class="btn sm ghost">Снять все</button>
+          <button type="button" id="assetDone" class="btn primary">Готово</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <div id="toast" class="toast hidden"></div>
 

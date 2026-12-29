@@ -21,9 +21,14 @@ function backtestPattern(pattern, series, { threshold = 85, maxCandlesPerSeries 
     const candles = (s.candles || []).slice(-maxCandlesPerSeries);
     if (candles.length < L + exp) continue;
     res.pairs += 1;
+    // gaps[i] — число пропусков в истории до свечи i; окно с пропуском не проверяется (свечи не достраиваются).
+    const period = Number(prepared.timeframe) || 60;
+    const gaps = new Array(candles.length).fill(0);
+    for (let i = 1; i < candles.length; i++) gaps[i] = gaps[i - 1] + (candles[i].time - candles[i - 1].time !== period ? 1 : 0);
     for (let end = L - 1; end + exp < candles.length; end++) {
       const startTime = candles[end - L + 1].time;
       const endTime = candles[end].time;
+      if (gaps[end + exp] - gaps[end - L + 1] !== 0) continue;
       if (s.pair === prepared.pair && endTime >= sourceStart && startTime <= sourceEnd) continue;
       const score = similarity(prepared.norm, normalizeWindow(candles.slice(end - L + 1, end + 1)));
       if (score < threshold) continue;

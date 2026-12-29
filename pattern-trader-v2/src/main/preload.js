@@ -20,8 +20,11 @@ contextBridge.exposeInMainWorld('api', {
   startAuto: () => invoke('auto:start'),
   stopAuto: () => invoke('auto:stop'),
   listTrades: () => invoke('trades:list'),
+  checkUpdate: () => invoke('update:check'),
+  downloadUpdate: () => invoke('update:download'),
+  installUpdate: () => invoke('update:install'),
   on: (channel, cb) => {
-    const allowed = ['status', 'assets', 'candles', 'log', 'auto', 'trades', 'balance', 'auth'];
+    const allowed = ['status', 'assets', 'candles', 'log', 'auto', 'trades', 'balance', 'auth', 'update'];
     if (!allowed.includes(channel)) return () => {};
     const handler = (_e, data) => cb(data);
     ipcRenderer.on(channel, handler);

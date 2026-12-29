@@ -29,7 +29,7 @@ class FakeClient extends EventEmitter {
 
 async function setup(settings = {}) {
   const db = await AppDatabase.open(null);
-  db.saveSettings({ threshold: 95, ...settings });
+  db.saveSettings({ threshold: 95, scanPairs: ['AAA', 'BBB'], ...settings });
   const cs = candles(40);
   db.addPattern({ name: 'P', pair: 'AAA', timeframe: 60, direction: 'call', expiration: 60, candles: cs.slice(20, 26) });
   const client = new FakeClient();
@@ -87,4 +87,41 @@ test('неизвестный результат останавливает ав�
   await trader.onCandles('BBB', 60, cs.slice(0, 26));
   trader.onTradeClosed({ id: 'd1', resultStatus: 'unknown', netProfit: null });
   assert.strictEqual(trader.running, false);
+});
+
+test('при низкой выплате только анализирует, торгует после роста выплаты', async () => {
+  const { client, trader, cs, setNow } = await setup({ minTradePayout: 90 });
+  trader.start();
+  await trader.onCandles('BBB', 60, cs.slice(0, 26));
+  assert.strictEqual(client.orders.length, 0);
+  client.assets.get('BBB').payout = 92;
+  // та же форма на следующей свече
+  const shift = cs[26].time - cs[25].time;
+  const shifted = cs.slice(0, 26).map((c) => ({ ...c, time: c.time + shift }));
+  setNow((shifted[25].time + 60 + 2) * 1000);
+  await trader.onCandles('BBB', 60, shifted);
+  trader.stop();
+  assert.strictEqual(client.orders.length, 1);
+});
+
+test('не анализирует пары, которые не выбраны', async () => {
+  const { client, trader, cs } = await setup({ scanPairs: ['AAA'] });
+  trader.start();
+  await trader.onCandles('BBB', 60, cs.slice(0, 26));
+  trader.stop();
+  assert.strictEqual(client.orders.length, 0);
+});
+
+test('без выбранных пар автоторговля не запускается', async () => {
+  const { trader } = await setup({ scanPairs: [] });
+  assert.strictEqual(trader.start().ok, false);
+});
+
+test('окно с пропуском свечи не считается совпадением', async () => {
+  const { client, trader, cs } = await setup();
+  trader.start();
+  const gapped = cs.slice(0, 26).map((c, i) => (i < 22 ? { ...c, time: c.time - 60 } : c));
+  await trader.onCandles('BBB', 60, gapped);
+  trader.stop();
+  assert.strictEqual(client.orders.length, 0);
 });

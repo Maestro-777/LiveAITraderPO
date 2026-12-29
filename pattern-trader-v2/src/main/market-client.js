@@ -60,6 +60,9 @@ class MarketClient extends EventEmitter {
     this.assets = new Map();
     // `${symbol}:${period}` -> Array<{ time, open, high, low, close }>
     this.candles = new Map();
+    // Только свечи, присланные брокером в истории (без свечей, собранных из живых тиков).
+    this.realCandles = new Map();
+    this._streamSymbol = null;
     // Sequential history queue (MAX_IN_FLIGHT = 1)
     this.historyQueue = [];
     this.pendingHistory = null;
@@ -94,6 +97,11 @@ class MarketClient extends EventEmitter {
 
   getCandles(symbol, period = this.timeframe) {
     return this.candles.get(this._key(symbol, period)) || [];
+  }
+
+  /** Свечи только из истории брокера, без достроенных из тиков. */
+  getRealCandles(symbol, period = this.timeframe) {
+    return this.realCandles.get(this._key(symbol, period)) || [];
   }
 
   getAssetList() {
@@ -371,20 +379,30 @@ class MarketClient extends EventEmitter {
     ) {
       const data = Array.isArray(payload) ? payload[0] : payload;
       const rawRows = data?.candles || data?.history || data?.data || (Array.isArray(payload) ? payload : null);
-      const symbol = String(data?.asset || this.pendingHistory?.symbol || this.activePair || '');
-      const period = Number(data?.period || this.pendingHistory?.period || this.timeframe || 60);
+      const pending = this.pendingHistory;
+      // Пара и таймфрейм берутся только из ответа брокера или из ожидающего запроса этой же пары —
+      // никаких догадок, чтобы чужие котировки не попали в историю другой пары.
+      const symbol = String(data?.asset || pending?.symbol || '');
+      const period = Number(data?.period || (pending && symbol === pending.symbol ? pending.period : 0));
 
-      if (symbol && Array.isArray(rawRows) && rawRows.length) {
-        const built = buildCandlesFromHistory(rawRows, period);
+      if (symbol && period > 0 && Array.isArray(rawRows) && rawRows.length) {
+        let built = buildCandlesFromHistory(rawRows, period);
+        // Если брокер прислал сырые тики, первая свеча окна начинается не с начала периода — она неполная, отбрасываем.
+        const tickRows = rawRows.some((r) => (Array.isArray(r) && r.length < 5) || (r && !Array.isArray(r) && r.open == null && r.o == null));
+        if (tickRows && built.length) built = built.slice(1);
         if (built.length) {
           const key = this._key(symbol, period);
-          const existing = this.candles.get(key) || [];
+          const realMap = new Map((this.realCandles.get(key) || []).map((c) => [c.time, c]));
+          for (const c of built) realMap.set(c.time, { time: c.time, open: c.open, high: c.high, low: c.low, close: c.close });
+          const real = [...realMap.values()].sort((a, b) => a.time - b.time).slice(-800);
+          this.realCandles.set(key, real);
+
           const mergedMap = new Map();
-          for (const c of existing) mergedMap.set(c.time, c);
-          for (const c of built) mergedMap.set(c.time, c);
+          for (const c of this.candles.get(key) || []) mergedMap.set(c.time, c);
+          for (const c of built) mergedMap.set(c.time, { ...c });
           const merged = [...mergedMap.values()].sort((a, b) => a.time - b.time).slice(-800);
           this.candles.set(key, merged);
-          this.emit('history', { symbol, period, candles: merged });
+          this.emit('history', { symbol, period, candles: merged, real });
         }
       }
 
@@ -520,6 +538,7 @@ class MarketClient extends EventEmitter {
 
     this.ws.send(encodeEvent('subfor', symbol));
     this.ws.send(encodeEvent('changeSymbol', { asset: symbol, period: this.timeframe }));
+    this._streamSymbol = `${symbol}:${this.timeframe}`;
     this.enqueueHistory(symbol, this.timeframe, true);
   }
 
@@ -550,7 +569,14 @@ class MarketClient extends EventEmitter {
       }
     }
     const next = this.historyQueue.shift();
-    if (!next) return;
+    if (!next) {
+      // После сканирования возвращаем поток котировок на пару, открытую на графике.
+      if (this.activePair && this._streamSymbol !== `${this.activePair}:${this.timeframe}`) {
+        try { this.ws.send(encodeEvent('changeSymbol', { asset: this.activePair, period: this.timeframe })); } catch {}
+        this._streamSymbol = `${this.activePair}:${this.timeframe}`;
+      }
+      return;
+    }
 
     this.pendingHistory = { ...next, sentAt: Date.now() };
     const nowSec = Math.floor(Date.now() / 1000);
@@ -558,6 +584,7 @@ class MarketClient extends EventEmitter {
     const offset = Math.max(next.period * 180, 10800);
     try {
       this.ws.send(encodeEvent('changeSymbol', { asset: next.symbol, period: next.period }));
+      this._streamSymbol = `${next.symbol}:${next.period}`;
       this.ws.send(encodeEvent('loadHistoryPeriod', {
         asset: next.symbol,
         index,

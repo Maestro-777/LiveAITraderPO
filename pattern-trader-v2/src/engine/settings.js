@@ -1,12 +1,14 @@
 'use strict';
 
+const MAX_SCAN_PAIRS = 50;
 const STRATEGIES = ['fixed', 'martingale', 'anti_martingale', 'parlay', 'fibonacci'];
 
 const DEFAULTS = Object.freeze({
   accountMode: 'DEMO',
   threshold: 85,
-  minPayout: 80,
-  maxPairs: 15,
+  // Пары, выбранные вручную для анализа. Торговля — только когда выплата пары не ниже minTradePayout.
+  scanPairs: [],
+  minTradePayout: 85,
   maxSignalDelaySec: 15,
   money: {
     strategy: 'fixed',
@@ -40,8 +42,10 @@ function sanitizeSettings(input = {}) {
   return {
     accountMode: String(src.accountMode).toUpperCase() === 'REAL' ? 'REAL' : 'DEMO',
     threshold: numberIn(src.threshold, DEFAULTS.threshold, 50, 100),
-    minPayout: numberIn(src.minPayout, DEFAULTS.minPayout, 0, 100),
-    maxPairs: Math.round(numberIn(src.maxPairs, DEFAULTS.maxPairs, 1, 100)),
+    scanPairs: Array.isArray(src.scanPairs)
+      ? [...new Set(src.scanPairs.map((v) => String(v || '').trim()).filter(Boolean))].slice(0, MAX_SCAN_PAIRS)
+      : [],
+    minTradePayout: numberIn(src.minTradePayout, DEFAULTS.minTradePayout, 0, 100),
     maxSignalDelaySec: numberIn(src.maxSignalDelaySec, DEFAULTS.maxSignalDelaySec, 1, 120),
     money: {
       strategy: STRATEGIES.includes(m.strategy) ? m.strategy : DEFAULTS.money.strategy,
@@ -81,4 +85,4 @@ function localDay(date = new Date()) {
   return `${y}-${mo}-${da}`;
 }
 
-module.exports = { DEFAULTS, STRATEGIES, sanitizeSettings, mergeSettings, localDay };
+module.exports = { MAX_SCAN_PAIRS, DEFAULTS, STRATEGIES, sanitizeSettings, mergeSettings, localDay };

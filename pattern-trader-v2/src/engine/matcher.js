@@ -14,6 +14,15 @@ function closedCandles(candles, periodSec, nowSec = Date.now() / 1000) {
   return candles.filter((c) => isValidCandle(c) && Number(c.time) + p <= nowSec);
 }
 
+/** Свечи идут подряд без пропусков (каждая следующая ровно через period секунд). */
+function isContiguous(candles, periodSec) {
+  const p = Number(periodSec) || 60;
+  for (let i = 1; i < candles.length; i++) {
+    if (Number(candles[i].time) - Number(candles[i - 1].time) !== p) return false;
+  }
+  return candles.length > 0;
+}
+
 /** Переводит окно свечей в форму 0..1 по диапазону окна, чтобы сравнивать форму независимо от цены. */
 function normalizeWindow(candles) {
   let min = Infinity;
@@ -86,6 +95,7 @@ function preparePattern(pattern) {
 function scoreLatest(prepared, closed) {
   if (!prepared || prepared.length < MIN_LEN || closed.length < prepared.length) return 0;
   const window = closed.slice(-prepared.length);
+  if (prepared.timeframe && !isContiguous(window, prepared.timeframe)) return 0;
   return similarity(prepared.norm, normalizeWindow(window));
 }
 
@@ -104,6 +114,7 @@ module.exports = {
   MIN_LEN,
   MAX_LEN,
   isValidCandle,
+  isContiguous,
   closedCandles,
   normalizeWindow,
   similarity,

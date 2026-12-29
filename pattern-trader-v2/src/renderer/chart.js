@@ -1,9 +1,23 @@
 (function () {
   'use strict';
 
+  /** Свечи Heikin Ashi — только для отображения; паттерны всегда сохраняются из настоящих свечей. */
+  function heikinAshi(candles) {
+    const out = [];
+    for (let i = 0; i < candles.length; i++) {
+      const c = candles[i];
+      const close = (c.open + c.high + c.low + c.close) / 4;
+      const open = i === 0 ? (c.open + c.close) / 2 : (out[i - 1].open + out[i - 1].close) / 2;
+      out.push({ time: c.time, open, close, high: Math.max(c.high, open, close), low: Math.min(c.low, open, close) });
+    }
+    return out;
+  }
+
+  const DEFAULT_VIEW = { type: 'candles', up: '#22c55e', down: '#ef4444', autoscroll: true, snap: false, timer: true };
+
   /** График свечей с выделением области и выбором свечи входа. Выделение хранится во времени свечей. */
   class PatternChart {
-    constructor(container, overlay) {
+    constructor(container, overlay, view = {}) {
       this.container = container;
       this.overlay = overlay;
       this.candles = [];
@@ -20,9 +34,9 @@
         timeScale: { borderColor: '#243047', timeVisible: true, secondsVisible: true },
         localization: { timeFormatter: (t) => new Date(t * 1000).toLocaleTimeString('ru-RU') }
       });
-      this.series = this.chart.addCandlestickSeries({
-        upColor: '#22c55e', downColor: '#ef4444', borderVisible: false, wickUpColor: '#22c55e', wickDownColor: '#ef4444'
-      });
+      this.view = { ...DEFAULT_VIEW, ...view };
+      this.series = null;
+      this._createSeries();
       new ResizeObserver(() => {
         this.chart.applyOptions({ width: container.clientWidth, height: container.clientHeight });
         this.draw();
@@ -31,9 +45,38 @@
       this._bind();
     }
 
+    _createSeries() {
+      if (this.series) this.chart.removeSeries(this.series);
+      const { type, up, down } = this.view;
+      if (type === 'line') this.series = this.chart.addLineSeries({ color: up, lineWidth: 2 });
+      else if (type === 'bars') this.series = this.chart.addBarSeries({ upColor: up, downColor: down, thinBars: false });
+      else this.series = this.chart.addCandlestickSeries({ upColor: up, downColor: down, borderVisible: false, wickUpColor: up, wickDownColor: down });
+      const LWC = window.LightweightCharts;
+      this.chart.applyOptions({
+        crosshair: { mode: this.view.snap ? LWC.CrosshairMode.Magnet : LWC.CrosshairMode.Normal },
+        timeScale: { shiftVisibleRangeOnNewBar: Boolean(this.view.autoscroll) }
+      });
+    }
+
+    /** Меняет вид графика: тип, цвета свечей, автопрокрутку и привязку курсора. */
+    setView(patch) {
+      this.view = { ...this.view, ...patch };
+      this._createSeries();
+      this.series.setData(this._display());
+      this._markers();
+      if (this.view.autoscroll) this.chart.timeScale().scrollToRealTime();
+      this.draw();
+    }
+
+    _display() {
+      if (this.view.type === 'line') return this.candles.map((c) => ({ time: c.time, value: c.close }));
+      if (this.view.type === 'heikin') return heikinAshi(this.candles);
+      return this.candles.map((c) => ({ ...c }));
+    }
+
     setData(candles) {
-      this.candles = (candles || []).map((c) => ({ ...c }));
-      this.series.setData(this.candles);
+      this.candles = (candles || []).map((c) => ({ time: c.time, open: c.open, high: c.high, low: c.low, close: c.close }));
+      this.series.setData(this._display());
       this._markers();
       this.draw();
     }
@@ -42,9 +85,14 @@
       if (!candle) return;
       const last = this.candles[this.candles.length - 1];
       if (last && candle.time < last.time) return;
-      if (last && last.time === candle.time) Object.assign(last, candle);
-      else this.candles.push({ ...candle });
-      this.series.update({ ...candle });
+      const bar = { time: candle.time, open: candle.open, high: candle.high, low: candle.low, close: candle.close };
+      if (last && last.time === candle.time) Object.assign(last, bar);
+      else this.candles.push(bar);
+      if (this.view.type === 'line') this.series.update({ time: bar.time, value: bar.close });
+      else if (this.view.type === 'heikin') {
+        const tail = heikinAshi(this.candles.slice(-60));
+        this.series.update(tail[tail.length - 1]);
+      } else this.series.update({ ...bar });
       this.draw();
     }
 
@@ -156,4 +204,5 @@
   }
 
   window.PatternChart = PatternChart;
+  window.PatternChart.DEFAULT_VIEW = DEFAULT_VIEW;
 })();

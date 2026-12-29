@@ -2,7 +2,11 @@
   'use strict';
 
   const $ = (id) => document.getElementById(id);
-  const TIMEFRAMES = [[5, '5 сек'], [10, '10 сек'], [15, '15 сек'], [30, '30 сек'], [60, '1 мин'], [120, '2 мин'], [180, '3 мин'], [300, '5 мин'], [600, '10 мин'], [900, '15 мин'], [1800, '30 мин'], [3600, '1 час']];
+  const TIMEFRAMES = [[5, 'S5'], [10, 'S10'], [15, 'S15'], [30, 'S30'], [60, 'M1'], [120, 'M2'], [180, 'M3'], [300, 'M5'], [600, 'M10'], [900, 'M15'], [1800, 'M30'], [3600, 'H1'], [14400, 'H4'], [86400, 'D1']];
+  const store = {
+    get(key, fallback) { try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch { return fallback; } },
+    set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} }
+  };
   const STRATEGY_HELP = {
     fixed: 'Каждая сделка на базовую сумму.',
     martingale: 'После проигрыша ставка умножается на множитель, после выигрыша — сброс. После «Макс. шагов» проигрышей подряд — сброс к базе.',
@@ -14,8 +18,8 @@
   const fmtTf = (s) => (TIMEFRAMES.find((t) => t[0] === s) || [s, `${s} c`])[1];
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  const state = { assets: [], pair: null, timeframe: 60, status: {}, settings: null, patterns: [], auto: {}, direction: 'call', auth: null };
-  const chart = new window.PatternChart($('chart'), $('overlay'));
+  const state = { assets: [], pair: null, timeframe: Number(store.get('pt.tf', 60)) || 60, status: {}, settings: null, patterns: [], auto: {}, direction: 'call', auth: null };
+  const chart = new window.PatternChart($('chart'), $('overlay'), store.get('pt.view', {}));
 
   function toast(msg, isError = false) {
     const t = $('toast');
@@ -73,33 +77,178 @@
   });
 
   // ---------- Пары и график ----------
-  function fillTimeframes() {
-    $('tfSelect').innerHTML = TIMEFRAMES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
-    $('tfSelect').value = String(state.timeframe);
-  }
-
   function renderPairs() {
-    const q = $('pairSearch').value.trim().toLowerCase();
-    const list = state.assets.filter((a) => !q || a.symbol.toLowerCase().includes(q) || (a.label || '').toLowerCase().includes(q));
-    $('pairSelect').innerHTML = list.map((a) => `<option value="${esc(a.symbol)}"${a.active ? '' : ' disabled'}>${esc(a.label || a.symbol)} · ${a.payout || 0}%</option>`).join('');
-    if (state.pair) $('pairSelect').value = state.pair;
     const cur = state.assets.find((a) => a.symbol === state.pair);
-    $('pairPayout').textContent = cur ? `Выплата ${cur.payout}%` : '';
+    $('pairName').textContent = cur ? (cur.label || cur.symbol) : (state.pair || 'Выберите пару');
+    $('pairPayout').textContent = cur ? `+${cur.payout || 0}%` : '';
+    $('tfLabel').textContent = fmtTf(state.timeframe);
+    if (!$('assetModal').classList.contains('hidden')) renderAssets();
+    renderScan();
   }
 
   async function selectPair(pair, tf) {
     state.pair = pair;
     state.timeframe = Number(tf);
+    store.set('pt.tf', state.timeframe);
     chart.clear();
     resetPatternForm();
     const res = await window.api.selectPair(pair, state.timeframe);
     chart.setData(res.candles || []);
     renderPairs();
+    renderView();
   }
 
-  $('pairSearch').addEventListener('input', renderPairs);
-  $('pairSelect').addEventListener('change', (e) => selectPair(e.target.value, state.timeframe));
-  $('tfSelect').addEventListener('change', (e) => state.pair && selectPair(state.pair, e.target.value));
+  // ---------- Вид графика ----------
+  const VIEW_ICONS = { line: '📈', candles: '🕯', bars: '┃', heikin: 'HA' };
+  $('tfGrid').innerHTML = TIMEFRAMES.map(([v, l]) => `<button type="button" class="tf" data-tf="${v}">${l}</button>`).join('');
+
+  function renderView() {
+    const v = chart.view;
+    document.querySelectorAll('[data-ctype]').forEach((b) => b.classList.toggle('active', b.dataset.ctype === v.type));
+    document.querySelectorAll('[data-tf]').forEach((b) => b.classList.toggle('active', Number(b.dataset.tf) === state.timeframe));
+    $('viewIcon').textContent = VIEW_ICONS[v.type] || '';
+    $('tfLabel').textContent = fmtTf(state.timeframe);
+    $('optTimer').checked = v.timer; $('optAutoscroll').checked = v.autoscroll; $('optSnap').checked = v.snap;
+    $('upColor').value = v.up; $('downColor').value = v.down;
+    tickTimer();
+  }
+
+  function setView(patch) {
+    chart.setView(patch);
+    store.set('pt.view', chart.view);
+    renderView();
+  }
+
+  $('viewBtn').addEventListener('click', (e) => { e.stopPropagation(); $('viewPanel').classList.toggle('hidden'); renderView(); });
+  $('viewPanel').addEventListener('click', (e) => e.stopPropagation());
+  document.addEventListener('click', () => $('viewPanel').classList.add('hidden'));
+  document.querySelectorAll('[data-ctype]').forEach((b) => b.addEventListener('click', () => setView({ type: b.dataset.ctype })));
+  $('tfGrid').addEventListener('click', (e) => {
+    const tf = Number(e.target.dataset.tf);
+    if (!tf) return;
+    if (state.pair) selectPair(state.pair, tf); else { state.timeframe = tf; store.set('pt.tf', tf); renderView(); }
+  });
+  $('optTimer').addEventListener('change', (e) => setView({ timer: e.target.checked }));
+  $('optAutoscroll').addEventListener('change', (e) => setView({ autoscroll: e.target.checked }));
+  $('optSnap').addEventListener('change', (e) => setView({ snap: e.target.checked }));
+  $('colorsToggle').addEventListener('click', () => $('colorsBox').classList.toggle('hidden'));
+  $('upColor').addEventListener('change', (e) => setView({ up: e.target.value }));
+  $('downColor').addEventListener('change', (e) => setView({ down: e.target.value }));
+  $('colorsReset').addEventListener('click', () => setView({ up: window.PatternChart.DEFAULT_VIEW.up, down: window.PatternChart.DEFAULT_VIEW.down }));
+
+  function tickTimer() {
+    const el = $('candleTimer');
+    if (!chart.view.timer || !state.pair) { el.classList.add('hidden'); return; }
+    const tf = state.timeframe;
+    const left = tf - (Math.floor(Date.now() / 1000) % tf);
+    const h = Math.floor(left / 3600); const m = Math.floor((left % 3600) / 60); const sec = left % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    el.textContent = `До закрытия свечи ${h ? `${h}:${pad(m)}` : pad(m)}:${pad(sec)}`;
+    el.classList.remove('hidden');
+  }
+  setInterval(tickTimer, 1000);
+
+  // ---------- Выбор актива ----------
+  const CAT_OF = (type) => {
+    const t = String(type || '').toLowerCase();
+    if (t.includes('crypto')) return 'crypto';
+    if (t.includes('commod')) return 'commodity';
+    if (t.includes('stock')) return 'stock';
+    if (t.includes('ind')) return 'index';
+    return 'currency';
+  };
+  const picker = { mode: 'single', cat: 'currency', sortDesc: true, picked: new Set() };
+  let favorites = new Set(store.get('pt.fav', []));
+
+  function openAssets(mode) {
+    picker.mode = mode;
+    picker.picked = new Set(mode === 'multi' ? state.settings.scanPairs : []);
+    $('assetFooter').classList.toggle('hidden', mode !== 'multi');
+    $('assetColName').textContent = mode === 'multi' ? 'Отметьте пары для анализа' : 'Актив';
+    $('assetSearch').value = '';
+    $('assetModal').classList.remove('hidden');
+    renderAssets();
+    $('assetSearch').focus();
+  }
+
+  function renderAssets() {
+    document.querySelectorAll('[data-cat]').forEach((b) => b.classList.toggle('active', b.dataset.cat === picker.cat));
+    const q = $('assetSearch').value.trim().toLowerCase();
+    const minTrade = state.settings?.minTradePayout ?? 85;
+    let list = state.assets.filter((a) => {
+      if (q) return a.symbol.toLowerCase().includes(q) || (a.label || '').toLowerCase().includes(q);
+      if (picker.cat === 'fav') return favorites.has(a.symbol);
+      if (picker.cat === 'all') return true;
+      return CAT_OF(a.type) === picker.cat;
+    });
+    list = list.sort((a, b) => (picker.sortDesc ? 1 : -1) * ((b.payout || 0) - (a.payout || 0)) || String(a.label).localeCompare(String(b.label)));
+    $('payoutSort').textContent = `Выплата ${picker.sortDesc ? '▾' : '▴'}`;
+    $('assetList').innerHTML = list.map((a) => `<div class="asset-row${a.symbol === state.pair && picker.mode === 'single' ? ' current' : ''}${a.active ? '' : ' closed'}" data-sym="${esc(a.symbol)}">
+        <button type="button" class="star" data-star="${esc(a.symbol)}" title="Избранное">${favorites.has(a.symbol) ? '★' : '☆'}</button>
+        ${picker.mode === 'multi' ? `<input type="checkbox" data-pick="${esc(a.symbol)}"${picker.picked.has(a.symbol) ? ' checked' : ''}>` : ''}
+        <span class="name">${esc(a.label || a.symbol)}${a.active ? '' : ' <span class="muted small">закрыт</span>'}</span>
+        <span class="pp ${(a.payout || 0) >= minTrade ? 'hi' : 'lo'}">+${a.payout || 0}%</span>
+      </div>`).join('') || `<div class="muted" style="padding:10px">${state.assets.length ? 'Ничего не найдено' : 'Список активов появится после подключения к Pocket Option'}</div>`;
+    $('assetPicked').textContent = `Выбрано: ${picker.picked.size} из 50`;
+  }
+
+  $('pairBtn').addEventListener('click', () => openAssets('single'));
+  $('scanPickBtn').addEventListener('click', () => openAssets('multi'));
+  $('assetClose').addEventListener('click', () => $('assetModal').classList.add('hidden'));
+  $('assetModal').addEventListener('click', (e) => { if (e.target.id === 'assetModal') $('assetModal').classList.add('hidden'); });
+  $('assetSearch').addEventListener('input', renderAssets);
+  $('payoutSort').addEventListener('click', () => { picker.sortDesc = !picker.sortDesc; renderAssets(); });
+  $('assetCats').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cat]');
+    if (!b) return;
+    picker.cat = b.dataset.cat;
+    $('assetSearch').value = '';
+    renderAssets();
+  });
+  $('assetList').addEventListener('click', (e) => {
+    const star = e.target.closest('[data-star]');
+    if (star) {
+      const sym = star.dataset.star;
+      if (favorites.has(sym)) favorites.delete(sym); else favorites.add(sym);
+      store.set('pt.fav', [...favorites]);
+      renderAssets();
+      return;
+    }
+    const row = e.target.closest('[data-sym]');
+    if (!row) return;
+    const sym = row.dataset.sym;
+    if (picker.mode === 'multi') {
+      if (picker.picked.has(sym)) picker.picked.delete(sym);
+      else if (picker.picked.size >= 50) { toast('Можно выбрать не больше 50 пар', true); return; }
+      else picker.picked.add(sym);
+      renderAssets();
+    } else {
+      $('assetModal').classList.add('hidden');
+      selectPair(sym, state.timeframe);
+    }
+  });
+  $('assetClear').addEventListener('click', () => { picker.picked.clear(); renderAssets(); });
+  $('assetDone').addEventListener('click', async () => {
+    const res = await window.api.saveSettings({ scanPairs: [...picker.picked] });
+    state.settings = res.settings;
+    $('assetModal').classList.add('hidden');
+    renderScan();
+    toast(`Пар для анализа: ${res.settings.scanPairs.length}`);
+  });
+
+  function renderScan() {
+    const s = state.settings;
+    if (!s) return;
+    const n = s.scanPairs.length;
+    $('scanCount').textContent = n ? `Выбрано пар: ${n}` : 'Пары не выбраны';
+    $('scanList').innerHTML = s.scanPairs.map((sym) => {
+      const a = state.assets.find((x) => x.symbol === sym);
+      if (!a) return `<span class="chip off" title="Нет данных — подключитесь">${esc(sym)}</span>`;
+      if (!a.active) return `<span class="chip off" title="Пара закрыта">${esc(a.label || sym)} · закрыта</span>`;
+      const trade = (a.payout || 0) >= s.minTradePayout;
+      return `<span class="chip ${trade ? 'trade' : 'watch'}" title="${trade ? 'Анализ и сделки' : 'Только анализ: выплата ниже порога'}">${esc(a.label || sym)} · ${a.payout || 0}%</span>`;
+    }).join('');
+  }
 
   // ---------- Создание паттерна ----------
   function setStep(n) {
@@ -266,6 +415,7 @@
       el.value = b ? s[a][b] : s[a];
     }
     updateStrategyFields();
+    renderScan();
   }
 
   function updateStrategyFields() {
@@ -288,6 +438,7 @@
     state.settings = res.settings;
     fillSettings(res.settings);
     renderPatterns();
+    renderScan();
     $('settingsSaved').textContent = `Сохранено в ${new Date().toLocaleTimeString('ru-RU')}`;
   });
 
@@ -299,12 +450,47 @@
     if (prepend) $('logList').prepend(div); else $('logList').appendChild(div);
   }
 
+  // ---------- Обновление программы ----------
+  function renderUpdate(u) {
+    state.update = u;
+    const b = $('updateBtn');
+    b.classList.toggle('has-update', Boolean(u && ['available', 'ready'].includes(u.status)));
+    b.disabled = Boolean(u && ['checking', 'downloading'].includes(u.status));
+    if (!u) return;
+    b.textContent = {
+      idle: 'Проверить обновления', none: 'Проверить обновления', error: 'Проверить обновления',
+      checking: 'Проверка…', available: u.portable ? `Скачать v${u.latest}` : `Обновить до v${u.latest}`,
+      downloading: `Загрузка ${u.percent || 0}%`, ready: 'Перезапустить и обновить'
+    }[u.status] || 'Обновления';
+  }
+
+  $('updateBtn').addEventListener('click', async () => {
+    const u = state.update || {};
+    if (u.status === 'available') {
+      const res = await window.api.downloadUpdate();
+      if (res.openedPage) toast('Открыта страница новой версии — скачайте файл PatternTrader-portable и замените старый.');
+      else if (res.status === 'ready') toast('Обновление скачано. Нажмите «Перезапустить и обновить».');
+      return;
+    }
+    if (u.status === 'ready') {
+      const busy = state.auto?.running || state.auto?.openTrades;
+      if (busy && !confirm('Автоторговля будет остановлена, программа перезапустится. Открытые сделки продолжат работать у брокера. Продолжить?')) return;
+      await window.api.installUpdate();
+      return;
+    }
+    const res = await window.api.checkUpdate();
+    if (res.status === 'none') toast(`У вас последняя версия ${res.current}`);
+    else if (res.status === 'error') toast(res.error, true);
+    else if (res.status === 'available') toast(`Доступна версия ${res.latest}. Нажмите кнопку ещё раз, чтобы ${res.portable ? 'скачать' : 'установить'}.`);
+  });
+
   // ---------- События из основного процесса ----------
   window.api.on('status', (s) => { state.status = s; renderHeader(); });
   window.api.on('balance', (b) => { state.status.balances = b; renderHeader(); });
   window.api.on('auth', (a) => { state.auth = a; renderHeader(); if (a) toast(`Вход выполнен, UID ${a.uid}. Теперь нажмите «Подключить».`); });
   window.api.on('auto', (a) => { state.auto = a; renderHeader(); });
   window.api.on('log', (e) => addLog(e));
+  window.api.on('update', (u) => { renderUpdate(u); if (u.status === 'error') toast(u.error, true); });
   window.api.on('trades', () => { if ($('tab-trades').classList.contains('active')) loadTrades(); });
   window.api.on('assets', (list) => {
     state.assets = list;
@@ -329,7 +515,9 @@
   (async () => {
     const s = await window.api.getState();
     Object.assign(state, { status: s.status, settings: s.settings, patterns: s.patterns, auto: s.auto, auth: s.auth, assets: s.assets, limits: s.limits });
-    fillTimeframes();
+    $('versionText').textContent = `v${s.version}`;
+    renderUpdate(s.update);
+    renderView();
     fillSettings(s.settings);
     renderPatterns();
     renderPairs();

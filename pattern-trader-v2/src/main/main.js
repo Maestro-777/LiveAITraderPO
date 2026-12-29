@@ -10,6 +10,7 @@ const { closedCandles, MIN_LEN, MAX_LEN } = require('../engine/matcher');
 const { MarketClient } = require('./market-client');
 const { openAuthCaptureWindow } = require('./auth-capture');
 const { AuthStore } = require('./auth-store');
+const { Updater } = require('./updater');
 
 let win = null;
 let db = null;
@@ -17,6 +18,7 @@ let auth = null;
 let authStore = null;
 let trader = null;
 const client = new MarketClient();
+let updater = null;
 const logs = [];
 
 function send(channel, data) {
@@ -62,7 +64,9 @@ function fullState() {
     auto: trader.state(),
     logs,
     history: db.candleCounts(),
-    limits: { minLen: MIN_LEN, maxLen: MAX_LEN }
+    limits: { minLen: MIN_LEN, maxLen: MAX_LEN },
+    version: app.getVersion(),
+    update: updater ? updater.getState() : null
   };
 }
 
@@ -94,10 +98,10 @@ function runSmokeCheck() {
   win.webContents.once('did-finish-load', () => setTimeout(async () => {
     try {
       const r = await win.webContents.executeJavaScript(
-        "({ chart: !!window.LightweightCharts, api: !!window.api, tf: document.getElementById('tfSelect').options.length })"
+        "({ chart: !!window.LightweightCharts, api: !!window.api, tf: document.querySelectorAll('[data-tf]').length, types: document.querySelectorAll('[data-ctype]').length, cats: document.querySelectorAll('[data-cat]').length, update: !!document.getElementById('updateBtn') })"
       );
       clearTimeout(timer);
-      if (!r.chart || !r.api || r.tf < 5) return fail(JSON.stringify(r));
+      if (!r.chart || !r.api || r.tf < 14 || r.types !== 4 || r.cats < 6 || !r.update) return fail(JSON.stringify(r));
       console.log(`SMOKE OK ${JSON.stringify(r)}`);
       app.exit(0);
     } catch (e) { fail(e.message); }
@@ -108,15 +112,17 @@ function wireClient() {
   client.on('status', (s) => send('status', s));
   client.on('balance', (b) => send('balance', b));
   client.on('assets', (a) => send('assets', a));
-  client.on('history', ({ symbol, period, candles }) => {
-    const closed = closedCandles(candles, period);
+  client.on('history', ({ symbol, period, candles, real }) => {
+    // В базу и в поиск совпадений идут только закрытые свечи из истории брокера — ничего не достраивается.
+    const closed = closedCandles(real, period);
     try { db.saveCandles(symbol, period, closed); } catch (e) { info('error', `Не удалось сохранить историю: ${e.message}`); }
     if (symbol === client.activePair && period === client.timeframe) send('candles', { pair: symbol, timeframe: period, candles, full: true });
-    trader.onCandles(symbol, period, candles);
+    trader.onCandles(symbol, period, real);
   });
   client.on('tick', ({ symbol, period, candle, isNewCandle, candles }) => {
     if (symbol === client.activePair && period === client.timeframe) send('candles', { pair: symbol, timeframe: period, candle });
-    if (isNewCandle) trader.onCandles(symbol, period, candles);
+    // Свеча, собранная из живых тиков, может быть неполной: после её закрытия запрашиваем настоящую историю у брокера.
+    if (isNewCandle && symbol === client.activePair && period === client.timeframe) setTimeout(() => client.enqueueHistory(symbol, period, true), 1500);
   });
   client.on('tradeClosed', (deal) => trader.onTradeClosed(deal));
   client.on('openDealsSnapshot', () => send('trades'));
@@ -172,7 +178,19 @@ function registerIpc() {
   ipcMain.handle('market:candles', (_e, { pair, timeframe }) => client.getCandles(pair, Number(timeframe) || 60));
 
   ipcMain.handle('patterns:add', (_e, p) => {
-    const candles = (p?.candles || []).map((c) => ({ time: c.time, open: +c.open, high: +c.high, low: +c.low, close: +c.close }));
+    const tf = Number(p?.timeframe);
+    // Паттерн сохраняется только из настоящих закрытых свечей брокера: берём их по времени из истории, а не с экрана.
+    const realByTime = new Map(closedCandles(client.getRealCandles(String(p?.pair), tf), tf).map((c) => [c.time, c]));
+    const times = (p?.candles || []).map((c) => Number(c.time));
+    const missing = times.filter((t) => !realByTime.has(t));
+    if (missing.length) {
+      client.enqueueHistory(String(p?.pair), tf, true);
+      return { ok: false, error: `В выделении ${missing.length} свеч. ещё не подтверждены историей брокера (например, текущая незакрытая). Подождите несколько секунд или выделите только закрытые свечи.` };
+    }
+    for (let i = 1; i < times.length; i++) {
+      if (times[i] - times[i - 1] !== tf) return { ok: false, error: 'В выделении есть пропуск свечи — выберите участок без пропусков.' };
+    }
+    const candles = times.map((t) => ({ ...realByTime.get(t) }));
     if (candles.length < MIN_LEN || candles.length > MAX_LEN) return { ok: false, error: `Паттерн должен содержать от ${MIN_LEN} до ${MAX_LEN} свечей` };
     if (!['call', 'put'].includes(p.direction)) return { ok: false, error: 'Выберите направление' };
     const expiration = Math.round(Number(p.expiration));
@@ -238,6 +256,14 @@ function registerIpc() {
     return { ok: true };
   });
 
+  ipcMain.handle('update:check', () => updater.check());
+  ipcMain.handle('update:download', () => updater.download());
+  ipcMain.handle('update:install', () => {
+    trader.stop('установка обновления');
+    try { db.saveNow(); } catch {}
+    return { ok: updater.install() };
+  });
+
   ipcMain.handle('trades:list', () => ({ trades: db.listTrades(), auto: trader.state() }));
 }
 
@@ -257,9 +283,13 @@ app.whenReady().then(async () => {
   trader.on('trades', () => send('trades'));
   trader.reloadPatterns();
 
+  updater = new Updater();
+  updater.on('state', (st) => send('update', st));
+
   wireClient();
   registerIpc();
   createWindow();
+  if (process.env.PT_SMOKE !== '1') setTimeout(() => updater.check(), 8000);
 });
 
 app.on('before-quit', () => {

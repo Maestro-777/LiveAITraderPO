@@ -72,6 +72,7 @@ class AutoTrader extends EventEmitter {
     if (!this.patterns.length) return { ok: false, error: 'Нет включённых паттернов' };
     if (!this.client.authenticated) return { ok: false, error: 'Нет подключения к Pocket Option' };
     const s = this.db.getSettings();
+    if (!s.scanPairs.length) return { ok: false, error: 'Выберите пары для анализа в настройках' };
     const stuck = this.db.openTrades(s.accountMode).filter((t) => t.status === 'pending');
     if (stuck.length) return { ok: false, error: 'Есть заявка без ответа брокера. Проверьте её в Pocket Option и переподключитесь.' };
     this.running = true;
@@ -82,7 +83,7 @@ class AutoTrader extends EventEmitter {
     this.scanTimer = setInterval(() => this._scanTick(), 1000);
     this.watchdogTimer = setInterval(() => this._watchdog(), 5000);
     this._scanTick(true);
-    this.log('info', `Автоторговля запущена: ${s.accountMode}, паттернов ${this.patterns.length}, таймфреймы ${this.timeframes().join(', ')} c`);
+    this.log('info', `Автоторговля запущена: ${s.accountMode}, паттернов ${this.patterns.length}, таймфреймы ${this.timeframes().join(', ')} c, пар ${s.scanPairs.length}, сделки при выплате от ${s.minTradePayout}%`);
     this.emit('state', this.state());
     return { ok: true };
   }
@@ -100,10 +101,8 @@ class AutoTrader extends EventEmitter {
 
   scanPairs() {
     const s = this.db.getSettings();
-    return this.client.getAssetList()
-      .filter((a) => a.active && (a.payout || 0) >= s.minPayout)
-      .slice(0, s.maxPairs)
-      .map((a) => a.symbol);
+    // Анализ идёт по всем выбранным парам, даже при низкой выплате: сделка просто не откроется, пока выплата не поднимется.
+    return s.scanPairs.filter((sym) => this.client.assets.get(sym)?.active !== false);
   }
 
   /** Сразу после закрытия свечи каждого таймфрейма запрашивает историю по всем парам сканера. */
@@ -123,6 +122,7 @@ class AutoTrader extends EventEmitter {
   async onCandles(pair, period, candles) {
     if (!this.running || this.placing) return;
     const s = this._syncMoney();
+    if (!s.scanPairs.includes(pair)) return;
     const nowSec = this.now() / 1000;
     const closed = closedCandles(candles, period, nowSec);
     const last = closed[closed.length - 1];
@@ -135,7 +135,7 @@ class AutoTrader extends EventEmitter {
     this.seen.set(key, last.time);
 
     const asset = this.client.assets.get(pair);
-    if (!asset || !asset.active || (asset.payout || 0) < s.minPayout) return;
+    if (!asset || !asset.active) return;
 
     let best = null;
     for (const p of this.patterns) {
@@ -151,6 +151,12 @@ class AutoTrader extends EventEmitter {
       if (!best || score > best.score) best = { pattern: p, score };
     }
     if (!best) return;
+
+    const payout = asset.payout || 0;
+    if (payout < s.minTradePayout) {
+      this.log('info', `${pair}: «${best.pattern.name}» совпал на ${best.score}%, но выплата ${payout}% ниже ${s.minTradePayout}% — сделка не открыта, анализ продолжается`);
+      return;
+    }
 
     const open = this.db.openTrades(s.accountMode);
     if (open.some((t) => t.pair === pair)) {

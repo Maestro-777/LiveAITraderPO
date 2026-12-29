@@ -11,6 +11,8 @@ on:
 jobs:
   build-windows:
     runs-on: windows-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: pattern-trader-v2
@@ -40,4 +42,17 @@ jobs:
           name: PatternTrader-Windows
           path: |
             pattern-trader-v2/dist/*.exe
+            pattern-trader-v2/dist/latest.yml
           if-no-files-found: error
+      - name: Публикация релиза (для кнопки «Обновить» в программе)
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          if gh release view "v$V" >/dev/null 2>&1; then echo "Релиз v$V уже есть — пропускаю"; exit 0; fi
+          test -f dist/latest.yml || { echo "Нет dist/latest.yml"; exit 1; }
+          gh release create "v$V" --target "$GITHUB_SHA" --title "Pattern Trader $V" \
+            --notes "Установщик: PatternTrader-Setup-$V.exe (обновляется кнопкой в программе). Переносная версия: PatternTrader-portable-$V.exe." \
+            "dist/PatternTrader-Setup-$V.exe" "dist/PatternTrader-Setup-$V.exe.blockmap" dist/latest.yml "dist/PatternTrader-portable-$V.exe"

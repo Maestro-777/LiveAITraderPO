@@ -1,6 +1,6 @@
 {
   "name": "pattern-trader",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Windows-программа: паттерны свечей, выделенные пользователем на графике Pocket Option, поиск похожих ситуаций и автоматические сделки",
   "main": "src/main/main.js",
   "author": "Maestro-777",
@@ -13,7 +13,8 @@
   "dependencies": {
     "lightweight-charts": "4.2.3",
     "sql.js": "1.13.0",
-    "ws": "^8.18.0"
+    "ws": "^8.18.0",
+    "electron-updater": "^6.8.3"
   },
   "devDependencies": {
     "electron": "^35.7.5",
@@ -38,10 +39,19 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "PatternTrader-Setup-${version}.${ext}"
     },
     "portable": {
       "artifactName": "PatternTrader-portable-${version}.exe"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Maestro-777",
+        "repo": "LiveAITraderPO",
+        "releaseType": "release"
+      }
+    ]
   }
 }
