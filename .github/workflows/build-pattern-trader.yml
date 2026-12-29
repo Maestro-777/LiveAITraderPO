@@ -1,0 +1,43 @@
+name: Pattern Trader — сборка для Windows
+
+on:
+  push:
+    branches: [feat/pattern-trader-v2]
+    paths: ['pattern-trader-v2/**', '.github/workflows/build-pattern-trader.yml']
+  pull_request:
+    paths: ['pattern-trader-v2/**', '.github/workflows/build-pattern-trader.yml']
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: pattern-trader-v2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Установка зависимостей
+        run: npm install --no-audit --no-fund
+      - name: Тесты
+        run: npm test
+      - name: Сборка установщика и portable-версии
+        run: npm run build:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Проверка запуска собранной программы
+        shell: pwsh
+        run: |
+          $env:PT_SMOKE = '1'
+          $p = Start-Process -FilePath "dist\win-unpacked\Pattern Trader.exe" -PassThru -Wait -RedirectStandardOutput smoke-out.txt -RedirectStandardError smoke-err.txt
+          Get-Content smoke-out.txt, smoke-err.txt -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "Программа не запустилась (код $($p.ExitCode))" }
+      - name: Загрузка файлов
+        uses: actions/upload-artifact@v4
+        with:
+          name: PatternTrader-Windows
+          path: |
+            pattern-trader-v2/dist/*.exe
+          if-no-files-found: error

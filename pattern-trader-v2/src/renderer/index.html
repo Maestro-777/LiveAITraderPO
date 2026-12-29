@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+  <title>Pattern Trader</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Pattern<span>Trader</span></div>
+    <div class="conn">
+      <span id="connDot" class="dot"></span><span id="connText">Не подключено</span>
+    </div>
+    <div class="spacer"></div>
+    <div class="balance" id="balanceText">—</div>
+    <button id="loginBtn" class="btn ghost">Войти в Pocket Option</button>
+    <select id="accountSelect" class="select">
+      <option value="DEMO">Демо-счёт</option>
+      <option value="REAL">Реальный счёт</option>
+    </select>
+    <button id="connectBtn" class="btn">Подключить</button>
+    <button id="autoBtn" class="btn primary" disabled>Запустить автоторговлю</button>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="chart">График</button>
+    <button class="tab" data-tab="patterns">Паттерны <span id="patternsCount" class="badge">0</span></button>
+    <button class="tab" data-tab="trades">Сделки</button>
+    <button class="tab" data-tab="settings">Настройки</button>
+    <button class="tab" data-tab="log">Журнал</button>
+  </nav>
+
+  <main>
+    <section id="tab-chart" class="tab-page active">
+      <div class="chart-layout">
+        <div class="chart-col">
+          <div class="toolbar">
+            <input id="pairSearch" class="input" placeholder="Поиск пары…" />
+            <select id="pairSelect" class="select wide"></select>
+            <select id="tfSelect" class="select"></select>
+            <span id="pairPayout" class="muted"></span>
+          </div>
+          <div class="chart-wrap">
+            <div id="chart"></div>
+            <div id="overlay"></div>
+            <div id="chartHint" class="chart-hint hidden"></div>
+          </div>
+        </div>
+        <aside class="side">
+          <h3>Новый паттерн</h3>
+          <ol class="steps">
+            <li id="step1">Выделите область на графике</li>
+            <li id="step2">Кликните свечу входа</li>
+            <li id="step3">Выберите направление и экспирацию</li>
+          </ol>
+          <button id="selectBtn" class="btn primary full">Выделить область</button>
+          <form id="patternForm" class="form hidden">
+            <div class="summary" id="selSummary"></div>
+            <label>Название<input id="pName" class="input" placeholder="Например: разворот после 3 красных" /></label>
+            <div class="label">Направление</div>
+            <div class="seg">
+              <button type="button" class="seg-btn call active" data-dir="call">▲ CALL (вверх)</button>
+              <button type="button" class="seg-btn put" data-dir="put">▼ PUT (вниз)</button>
+            </div>
+            <label>Экспирация
+              <select id="pExp" class="select">
+                <option value="5">5 сек</option><option value="15">15 сек</option><option value="30">30 сек</option>
+                <option value="60" selected>1 мин</option><option value="120">2 мин</option><option value="180">3 мин</option>
+                <option value="300">5 мин</option><option value="600">10 мин</option><option value="900">15 мин</option>
+                <option value="1800">30 мин</option><option value="3600">1 час</option><option value="custom">Своё значение…</option>
+              </select>
+            </label>
+            <label id="customExpWrap" class="hidden">Экспирация, сек<input id="pExpCustom" class="input" type="number" min="5" step="1" /></label>
+            <label>Свой порог совпадения, % <span class="muted">(пусто — общий)</span><input id="pThreshold" class="input" type="number" min="50" max="100" step="0.5" /></label>
+            <div class="row">
+              <button type="button" id="cancelSel" class="btn ghost">Отмена</button>
+              <button type="submit" class="btn primary">Сохранить в базу</button>
+            </div>
+          </form>
+          <p class="muted small">Паттерн — это свечи от начала выделения до свечи входа. Сделка открывается сразу после закрытия похожей свечи входа на любой паре того же таймфрейма.</p>
+        </aside>
+      </div>
+    </section>
+
+    <section id="tab-patterns" class="tab-page">
+      <div class="toolbar">
+        <button id="backtestAll" class="btn">Бэктест всех паттернов</button>
+        <span id="historyInfo" class="muted"></span>
+      </div>
+      <table class="table">
+        <thead><tr>
+          <th>Вкл</th><th>Название</th><th>Пара / ТФ</th><th>Свечей</th><th>Направление</th><th>Экспирация</th><th>Порог</th>
+          <th>Бэктест</th><th>Реальные сделки</th><th></th>
+        </tr></thead>
+        <tbody id="patternsBody"></tbody>
+      </table>
+      <p class="muted small">Бэктест ищет похожие ситуации в истории свечей, которую программа накопила во время работы. Окупаемость начинается выше указанного порога (зависит от выплаты).</p>
+    </section>
+
+    <section id="tab-trades" class="tab-page">
+      <div class="stats" id="todayStats"></div>
+      <table class="table">
+        <thead><tr><th>#</th><th>Время</th><th>Счёт</th><th>Пара</th><th>Паттерн</th><th>Совпад.</th><th>Напр.</th><th>Ставка</th><th>Эксп.</th><th>Статус</th><th>Результат</th></tr></thead>
+        <tbody id="tradesBody"></tbody>
+      </table>
+    </section>
+
+    <section id="tab-settings" class="tab-page">
+      <form id="settingsForm" class="settings-grid">
+        <fieldset>
+          <legend>Поиск совпадений</legend>
+          <label>Порог совпадения, %<input name="threshold" class="input" type="number" min="50" max="100" step="0.5" /></label>
+          <label>Минимальная выплата пары, %<input name="minPayout" class="input" type="number" min="0" max="100" /></label>
+          <label>Сколько пар сканировать<input name="maxPairs" class="input" type="number" min="1" max="100" /></label>
+          <label>Макс. задержка сигнала, сек<input name="maxSignalDelaySec" class="input" type="number" min="1" max="120" /></label>
+        </fieldset>
+        <fieldset>
+          <legend>Управление ставкой</legend>
+          <label>Стратегия
+            <select name="money.strategy" class="select">
+              <option value="fixed">Фиксированная сумма</option>
+              <option value="martingale">Мартингейл</option>
+              <option value="anti_martingale">Анти-мартингейл</option>
+              <option value="parlay">Парлай</option>
+              <option value="fibonacci">Фибоначчи</option>
+            </select>
+          </label>
+          <label>Базовая ставка<input name="money.baseStake" class="input" type="number" min="1" step="0.01" /></label>
+          <label data-for="martingale anti_martingale">Множитель<input name="money.multiplier" class="input" type="number" min="1.01" max="10" step="0.01" /></label>
+          <label data-for="martingale anti_martingale parlay fibonacci">Макс. шагов<input name="money.maxSteps" class="input" type="number" min="1" max="15" /></label>
+          <label>Макс. ставка<input name="money.maxStake" class="input" type="number" min="1" step="0.01" /></label>
+          <p class="muted small" id="strategyHelp"></p>
+        </fieldset>
+        <fieldset>
+          <legend>Риск за день</legend>
+          <label>Дневной стоп-лосс (0 — выкл.)<input name="risk.dailyStopLoss" class="input" type="number" min="0" step="0.01" /></label>
+          <label>Дневная цель прибыли (0 — выкл.)<input name="risk.dailyTakeProfit" class="input" type="number" min="0" step="0.01" /></label>
+          <label>Макс. сделок в день (0 — без лимита)<input name="risk.maxTradesPerDay" class="input" type="number" min="0" /></label>
+          <label>Одновременных сделок (только для фиксированной)<input name="risk.maxConcurrent" class="input" type="number" min="1" max="20" /></label>
+          <label>Мин. винрейт бэктеста, % (0 — не проверять)<input name="risk.minBacktestWinRate" class="input" type="number" min="0" max="100" step="0.5" /></label>
+          <label>Мин. совпадений в бэктесте<input name="risk.minBacktestSamples" class="input" type="number" min="1" /></label>
+        </fieldset>
+        <div class="row end"><span id="settingsSaved" class="muted"></span><button class="btn primary" type="submit">Сохранить настройки</button></div>
+      </form>
+    </section>
+
+    <section id="tab-log" class="tab-page">
+      <div id="logList" class="log"></div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="../../node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="chart.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

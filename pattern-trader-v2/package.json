@@ -1,0 +1,47 @@
+{
+  "name": "pattern-trader",
+  "version": "2.0.0",
+  "description": "Windows-программа: паттерны свечей, выделенные пользователем на графике Pocket Option, поиск похожих ситуаций и автоматические сделки",
+  "main": "src/main/main.js",
+  "author": "Maestro-777",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.js",
+    "build:win": "electron-builder --win nsis portable --publish never"
+  },
+  "dependencies": {
+    "lightweight-charts": "4.2.3",
+    "sql.js": "1.13.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^35.7.5",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.maestro777.patterntrader",
+    "productName": "Pattern Trader",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "portable": {
+      "artifactName": "PatternTrader-portable-${version}.exe"
+    }
+  }
+}
