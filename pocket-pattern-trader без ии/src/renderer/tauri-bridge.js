@@ -1,4 +1,5 @@
 'use strict';
+if (!window.__TAURI__?.core?.invoke) return;
 (() => {
  const callbacks=new Map(); let cfg=null;
  const events={'app:state':'state','app:chart-data':'chart-data','app:chart-tick':'chart-tick','app:scan-update':'scan-update','app:log':'log'};
