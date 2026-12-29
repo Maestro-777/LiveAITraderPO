@@ -17,6 +17,13 @@ on:
       - feat/tauri2-migration
     paths:
       - "pocket-pattern-trader без ии/src-tauri/**"
+      - "pocket-pattern-trader без ии/src/backend/**"
+      - "pocket-pattern-trader без ии/src/main/**"
+      - "pocket-pattern-trader без ии/src/engine/**"
+      - "pocket-pattern-trader без ии/src/shared/**"
+      - "pocket-pattern-trader без ии/src/renderer/**"
+      - "pocket-pattern-trader без ии/tests/**"
+      - "pocket-pattern-trader без ии/package.json"
       - ".github/workflows/tauri-check.yml"
 
 jobs:
