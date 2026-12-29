@@ -460,23 +460,14 @@ function stopSimulation() {
 }
 
 function createMainWindow() {
-  mainWindow = new BrowserWindow({
-    width: 1460,
-    height: 920,
-    minWidth: 1120,
-    minHeight: 720,
-    title: 'Pocket Pattern Trader — Windows 11',
-    backgroundColor: '#0b0f17',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true,
-      nodeIntegration: false
+  // The Tauri webview is the UI host. The sidecar exposes the same event
+  // surface as Electron's webContents without creating a second window.
+  mainWindow = {
+    isDestroyed: () => false,
+    webContents: {
+      send: (channel, data) => publish(channel, data)
     }
-  });
-
-  mainWindow.setMenuBarVisibility(false);
-  mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
-  mainWindow.on('closed', () => { mainWindow = null; });
+  };
 }
 
 function registerIpc() {
