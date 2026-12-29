@@ -57,36 +57,54 @@ struct CapturedAuth {
 
 // Pocket Option may reveal identity, session and JWT in separate frames or
 // storage heartbeats. Merge partial observations instead of dropping fields.
-fn merge_auth(merged: &mut CapturedAuth, payload: CapturedAuth) {
-    if payload.uid.as_deref().is_some_and(|v| !v.is_empty()) {
-        merged.uid = payload.uid;
+fn merge_auth(merged: &mut CapturedAuth, payload: CapturedAuth) -> bool {
+    let mut changed = false;
+    macro_rules! merge_string {
+        ($field:ident) => {
+            if let Some(value) = payload.$field.filter(|v| !v.is_empty()) {
+                if merged.$field.as_deref() != Some(value.as_str()) {
+                    merged.$field = Some(value);
+                    changed = true;
+                }
+            }
+        };
     }
-    if payload.session.as_deref().is_some_and(|v| !v.is_empty()) {
-        merged.session = payload.session;
-    }
-    if payload.access_token.as_deref().is_some_and(|v| !v.is_empty()) {
-        merged.access_token = payload.access_token;
-    }
+    merge_string!(uid);
+    merge_string!(session);
+    merge_string!(access_token);
+
     if let Some(url) = payload.socket_url.filter(|v| !v.is_empty()) {
-        if payload.is_demo == Some(true) || url.to_lowercase().contains("demo") {
-            merged.demo_socket_url = Some(url.clone());
-        } else {
-            merged.real_socket_url = Some(url.clone());
+        if merged.socket_url.as_deref() != Some(url.as_str()) {
+            merged.socket_url = Some(url.clone());
+            changed = true;
         }
-        merged.socket_url = Some(url);
+        let target = if payload.is_demo == Some(true) || url.to_lowercase().contains("demo") {
+            &mut merged.demo_socket_url
+        } else {
+            &mut merged.real_socket_url
+        };
+        if target.as_deref() != Some(url.as_str()) {
+            *target = Some(url);
+            changed = true;
+        }
     }
-    if payload.is_demo.is_some() {
-        merged.is_demo = payload.is_demo;
+    if let Some(value) = payload.is_demo {
+        if merged.is_demo != Some(value) { merged.is_demo = Some(value); changed = true; }
     }
-    if payload.platform.is_some() {
-        merged.platform = payload.platform;
+    if let Some(value) = payload.platform {
+        if merged.platform != Some(value) { merged.platform = Some(value); changed = true; }
     }
-    if payload.captured_at.is_some() {
-        merged.captured_at = payload.captured_at;
+    if let Some(value) = payload.captured_at {
+        // Heartbeats carry a fresh timestamp; do not treat it as a credential change.
+        if merged.captured_at.is_none() { merged.captured_at = Some(value); }
     }
-    if payload.source.is_some() {
-        merged.source = payload.source;
+    if let Some(value) = payload.source {
+        if merged.source.as_deref() != Some(value.as_str()) {
+            merged.source = Some(value);
+            changed = true;
+        }
     }
+    changed
 }
 
 fn auth_is_usable(auth: &CapturedAuth) -> bool {
@@ -275,9 +293,9 @@ fn auth_captured(
 
     let mut current = state.captured_auth.lock().map_err(|e| e.to_string())?;
     let mut merged = current.take().unwrap_or_default();
-    merge_auth(&mut merged, payload);
+    let changed = merge_auth(&mut merged, payload);
 
-    if !auth_is_usable(&merged) {
+    if !auth_is_usable(&merged) || !changed {
         *current = Some(merged);
         return Ok(());
     }
