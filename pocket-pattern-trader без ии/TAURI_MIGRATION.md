@@ -13,27 +13,31 @@ This is a staged migration. The existing Electron app remains intact until the T
 
 1. Tauri 2 owns the desktop windows and native file dialogs.
 2. A bundled Node.js sidecar hosts the existing JavaScript trading engine.
-3. The current renderer talks to the sidecar through a loopback-only API.
-4. The Pocket Option login is a dedicated Tauri WebviewWindow. Its injected initialization script observes the same Socket.IO auth frame and browser storage token signals as the current Electron auth capture preload.
-5. Captured credentials are passed to the desktop process and then to the sidecar over the private local bridge. They must not be sent to third-party services or written to application logs.
+3. The current renderer talks to the sidecar through an authenticated loopback-only API.
+4. The Pocket Option login is a dedicated Tauri WebviewWindow. Its injected initialization script observes the Socket.IO auth frame and browser storage token signals used by the Electron auth preload.
+5. Captured credentials are handed from the login webview to the Rust desktop process, then to the sidecar over the private local bridge. They must not be sent to third-party services or written to application logs.
 
-## Current implementation stage
+## Implemented
 
-- Added a Tauri 2 Rust application scaffold.
-- Added a dedicated Pocket Option authentication WebviewWindow.
-- Added an injected WebSocket-auth-frame/storage observer and a Rust command that accepts and temporarily holds captured credentials in process memory.
-- Added an event for the main window to receive the captured auth payload.
+- Tauri 2 Rust application scaffold and a dedicated Pocket Option authentication WebviewWindow.
+- Injected observer for Socket.IO `auth` frames, JWT-like browser storage entries, and the `AppData.uid` heartbeat.
+- Rust-side accumulation of partial auth updates. A later token-only or session-only update does not erase previously captured fields.
+- Captured payload includes UID, session, access token, socket URL, demo/real classification, platform, capture timestamp, and source.
+- The auth command rejects calls from windows other than the dedicated `auth-capture` webview.
+- Credentials are not written to logs by the capture code.
 
 ## Remaining work before Tauri can replace Electron
 
 - Extract the business logic currently embedded in the Electron main process into a reusable Node backend service, replacing Electron IPC and BrowserWindow dependencies with a transport/event interface.
-- Bundle a supported Node runtime and the backend as a Tauri sidecar for Windows; do not rely on the end user's globally installed Node.js.
-- Implement the full renderer bridge for every existing window.pocketApp method and event subscription.
+- Bundle a supported Node.js runtime and the backend as a Tauri sidecar for Windows; do not rely on the end user's globally installed Node.js.
+- Implement the full renderer bridge for every existing `window.pocketApp` method and event subscription.
 - Port import/export dialogs to the Tauri dialog plugin.
 - Persist captured credentials using the existing AppStorage format and reconnect both broker clients exactly as the Electron app does today.
 - Add integration tests for auth capture handoff, sidecar lifecycle, event delivery, and manual/automated trade parity.
 - Build and test on Windows before enabling Tauri packaging.
 
-## Build status
+## Verification status
 
-The scaffold is not yet a replacement for Electron. The existing renderer expects window.pocketApp, which is currently provided by Electron preload. Do not use this scaffold for live or demo trading until the backend bridge and end-to-end checks are complete.
+The Rust capture changes have not yet been compiled or exercised against a live Pocket Option login. The renderer still expects the Electron-provided `window.pocketApp` bridge. The sidecar, credential persistence/handoff, and broker reconnection are not implemented. Packaging is disabled.
+
+**This scaffold is not runnable as a trading application and must not be used for live or demo trading.** Keep Electron as the runnable application until the complete Tauri path passes its build and integration checks.
