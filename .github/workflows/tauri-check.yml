@@ -36,7 +36,7 @@ jobs:
           node-version: 22
       - name: Install Node dependencies
         working-directory: "pocket-pattern-trader без ии"
-        run: npm install --omit=dev --ignore-scripts
+        run: npm install --omit=dev --ignore-scripts --no-audit --no-fund
       - name: Run existing engine tests
         working-directory: "pocket-pattern-trader без ии"
         run: npm test
