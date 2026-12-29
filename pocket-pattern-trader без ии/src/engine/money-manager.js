@@ -1,7 +1,9 @@
 'use strict';
 
 function round2(v) {
-  return Math.max(1, Math.round(Number(v || 0) * 100) / 100);
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) throw new Error('Сумма ставки должна быть конечным положительным числом');
+  return Math.max(0.01, Math.round((n + Number.EPSILON) * 100) / 100);
 }
 
 function fibAt(index) {
@@ -67,7 +69,9 @@ class MoneyManager {
     const prevStrategy = this.strategy;
     const prevBase = this.baseBet;
     this.strategy = STRATEGIES[config.strategy] ? config.strategy : 'fixed';
-    this.baseBet = Math.max(1, Number(config.baseBet ?? config.amount) || 1);
+    const baseBet = Number(config.baseBet ?? config.amount ?? 1);
+    if (!Number.isFinite(baseBet) || baseBet <= 0) throw new Error('Базовая ставка должна быть положительной');
+    this.baseBet = round2(baseBet);
     this.multiplier = Math.max(1.05, Number(config.multiplier ?? config.martingaleMultiplier) || 2.1);
     this.maxSteps = Math.max(1, Math.min(15, Math.floor(Number(config.maxSteps ?? config.mmMaxSteps) || 4)));
     this.repeatOnTie = config.repeatOnTie !== false;
@@ -183,6 +187,19 @@ class MoneyManager {
       }
     }
     return seq;
+  }
+
+  restoreState(state = {}) {
+    const step = Number(state.step);
+    this.step = Number.isInteger(step) ? Math.max(0, Math.min(this.maxSteps, step)) : 0;
+    this.lastOutcome = ['win', 'loss', 'draw'].includes(state.lastOutcome) ? state.lastOutcome : null;
+    const amount = Number(state.currentAmount);
+    this.currentAmount = Number.isFinite(amount) && amount > 0 ? round2(amount) : this.getNextAmount();
+    return this.getState();
+  }
+
+  getPersistentState() {
+    return { strategy: this.strategy, baseBet: this.baseBet, multiplier: this.multiplier, maxSteps: this.maxSteps, step: this.step, currentAmount: this.currentAmount, lastOutcome: this.lastOutcome };
   }
 
   getState() {
