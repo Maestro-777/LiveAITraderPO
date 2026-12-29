@@ -193,6 +193,8 @@ async function executeTrade({ asset, action, amount, duration, patternId = null,
   if (!symbol) throw new Error('Не выбран торговый актив');
   if (!direction) throw new Error('Направление сделки должно быть call или put');
   if (!Number.isFinite(stakeRaw) || stakeRaw <= 0 || !Number.isFinite(stake) || stake <= 0) throw new Error('Сумма сделки должна быть положительным числом');
+  const minStake = Math.max(0.01, Number(settings.minTradeAmount) || 1);
+  if (stake < minStake) throw new Error(`Минимальная ставка для этого приложения: ${minStake}; сумма не будет автоматически увеличена`);
   if (mode === 'REAL' && !settings.realTradingConfirmed) throw new Error('Подтвердите разрешение торговли на REAL счёте');
 
   const stats = storage.computeStatistics(mode);
