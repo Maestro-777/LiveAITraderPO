@@ -26,6 +26,18 @@ function num(v) {
  *  - Sequential multi-pair history scanner (MAX_IN_FLIGHT = 1, inspired by 2.0.50_0)
  *  - Fallback/direct session execution (openOrder / successopenOrder / successcloseOrder)
  */
+function normalizeMarketProfit(deal) {
+  const amount = num(deal?.amount) ?? 0;
+  const rawProfit = num(deal?.profit);
+  const outcome = String(deal?.outcome || deal?.status || deal?.result || '').toLowerCase();
+  if (['draw', 'tie', 'refund', 'refunded'].includes(outcome)) return { netProfit: 0, resultStatus: 'draw' };
+  if (['loss', 'lose', 'lost'].includes(outcome)) return { netProfit: rawProfit != null && rawProfit < 0 ? rawProfit : -amount, resultStatus: 'loss' };
+  if (['win', 'won'].includes(outcome) && rawProfit != null) return { netProfit: rawProfit, resultStatus: rawProfit > 0 ? 'win' : 'unknown' };
+  if (rawProfit > 0) return { netProfit: rawProfit, resultStatus: 'win' };
+  if (rawProfit < 0) return { netProfit: rawProfit, resultStatus: 'loss' };
+  return { netProfit: null, resultStatus: 'unknown' };
+}
+
 class MarketClient extends EventEmitter {
   constructor() {
     super();
@@ -439,8 +451,8 @@ class MarketClient extends EventEmitter {
       for (const d of deals) {
         if (!d) continue;
         const amt = num(d.amount) ?? 0;
-        const rawProfit = num(d.profit) ?? 0;
-        const netProfit = rawProfit;
+        const result = normalizeMarketProfit(d);
+        const netProfit = result.netProfit;
         this.emit('tradeClosed', {
           id: String(d.id || ''),
           asset: String(d.asset || ''),
@@ -448,6 +460,7 @@ class MarketClient extends EventEmitter {
           amount: amt,
           netProfit,
           profit: netProfit,
+          resultStatus: result.resultStatus,
           payout: num(d.percentProfit),
           openPrice: num(d.openPrice),
           closePrice: num(d.closePrice),
@@ -468,8 +481,8 @@ class MarketClient extends EventEmitter {
         if (!d) continue;
         if (d.closeTimestamp != null) {
           const amt = num(d.amount) ?? 0;
-          const rawProfit = num(d.profit) ?? 0;
-          const netProfit = rawProfit;
+          const result = normalizeMarketProfit(d);
+          const netProfit = result.netProfit;
           this.emit('tradeClosed', {
             id: String(d.id || ''),
             asset: String(d.asset || ''),
@@ -477,6 +490,7 @@ class MarketClient extends EventEmitter {
             amount: amt,
             netProfit,
             profit: netProfit,
+            resultStatus: result.resultStatus,
             accountMode: this.accountMode,
             isDemo: this.accountMode === 'DEMO',
             closedAt: new Date().toISOString(),
