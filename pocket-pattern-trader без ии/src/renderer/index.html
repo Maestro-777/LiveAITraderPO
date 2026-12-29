@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pocket Pattern Trader — Windows 11</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- TOP BAR -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo">PT</div>
+        <div>
+          <div class="brand-title">Pocket Pattern Trader</div>
+          <div class="brand-sub">Windows 11 • Графические паттерны &amp; Автоторговля</div>
+        </div>
+      </div>
+
+      <div class="conn-pills">
+        <div class="pill" id="pill-partners">
+          <span class="dot"></span>
+          <span>Partners WS</span>
+        </div>
+        <div class="pill" id="pill-market">
+          <span class="dot"></span>
+          <span>Market WS</span>
+        </div>
+        <button class="btn btn-primary btn-sm" id="btn-auth-modal">Подключение / Токены</button>
+        <button class="btn btn-ghost btn-sm" id="btn-capture-login">Войти в PO</button>
+      </div>
+
+      <div class="account-box">
+        <div class="mode-switch" role="group" aria-label="Режим счёта">
+          <button class="mode-btn active" id="btn-mode-demo" data-mode="DEMO">DEMO</button>
+          <button class="mode-btn" id="btn-mode-real" data-mode="REAL">REAL</button>
+        </div>
+        <div class="balance-card">
+          <div class="balance-label">Текущий баланс (<span id="lbl-active-mode">DEMO</span>)</div>
+          <div class="balance-value" id="lbl-balance">—</div>
+          <div class="balance-secondary">
+            Demo: <span id="lbl-bal-demo">—</span> | Real: <span id="lbl-bal-real">—</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="stats-strip">
+        <div class="stat-item">
+          <span class="stat-k">Сегодня</span>
+          <span class="stat-v" id="stat-today-pnl">$0.00</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-k">Сделки (W/L)</span>
+          <span class="stat-v" id="stat-today-wl">0 / 0</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-k">WinRate</span>
+          <span class="stat-v" id="stat-all-wr">0%</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-k">Всего PnL</span>
+          <span class="stat-v" id="stat-all-pnl">$0.00</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="workspace">
+      <!-- LEFT: PAIRS & SCANNER -->
+      <aside class="panel panel-left">
+        <div class="panel-header">
+          <span>Пары и Мульти-сканер</span>
+          <span class="badge" id="lbl-assets-count">0</span>
+        </div>
+        <div class="panel-tools">
+          <input type="text" id="input-pair-search" class="input" placeholder="Поиск пары (EURUSD, BTC...)" />
+        </div>
+        <div class="scanner-list" id="scanner-list">
+          <div class="empty-hint">Подключитесь к Pocket Option или запустите тестовый график для просмотра пар и сканера.</div>
+        </div>
+      </aside>
+
+      <!-- CENTER: CHART + SELECTION + JOURNAL -->
+      <section class="center-col">
+        <div class="chart-toolbar">
+          <div class="toolbar-group">
+            <span class="active-pair-title" id="lbl-active-pair">—</span>
+            <span class="payout-tag" id="lbl-active-payout">0%</span>
+            <select id="select-timeframe" class="select" title="Таймфрейм графика">
+              <option value="5">S5</option>
+              <option value="10">S10</option>
+              <option value="15">S15</option>
+              <option value="30">S30</option>
+              <option value="60" selected>M1</option>
+              <option value="120">M2</option>
+              <option value="180">M3</option>
+              <option value="300">M5</option>
+              <option value="900">M15</option>
+            </select>
+            <select id="select-chart-type" class="select" title="Тип графика">
+              <option value="candles" selected>Свечи</option>
+              <option value="heikin_ashi">Heikin Ashi</option>
+              <option value="bars">Бары</option>
+              <option value="line">Линия</option>
+            </select>
+            <div class="timer-pill" id="timer-candle-box" title="Обратный отсчёт до закрытия текущей свечи">
+              <span>Свеча:</span>
+              <strong id="timer-candle">00:00</strong>
+            </div>
+            <div class="timer-pill exp-pill" id="timer-exp-box" title="Таймер ближайшей активной сделки / время экспирации">
+              <span>Эксп:</span>
+              <strong id="timer-expiration">01:00</strong>
+            </div>
+          </div>
+
+          <div class="toolbar-group">
+            <button class="btn btn-accent" id="btn-select-region">
+              ⬚ Выделить область графика
+            </button>
+            <button class="btn btn-ghost btn-sm" id="btn-sim-toggle">Тестовый график</button>
+          </div>
+
+          <div class="toolbar-group">
+            <button class="btn btn-call btn-sm" id="btn-manual-call">▲ CALL</button>
+            <button class="btn btn-put btn-sm" id="btn-manual-put">▼ PUT</button>
+          </div>
+        </div>
+
+        <div class="selection-banner hidden" id="selection-banner">
+          <span>Режим выделения: зажмите ЛКМ и протяните по свечам на графике слева направо, чтобы сохранить участок в базу.</span>
+          <button class="btn btn-ghost btn-xs" id="btn-cancel-selection">Отмена</button>
+        </div>
+
+        <div class="chart-wrapper" id="chart-wrapper">
+          <div id="chart-container"></div>
+          <canvas id="selection-overlay"></canvas>
+        </div>
+
+        <div class="bottom-panel">
+          <div class="tabs-bar">
+            <button class="tab-btn active" data-tab="deals">Сделки (<span id="lbl-deals-count">0</span>)</button>
+            <button class="tab-btn" data-tab="logs">Журнал событий</button>
+            <div class="spacer"></div>
+            <button class="btn btn-ghost btn-xs" id="btn-clear-trades">Очистить историю</button>
+          </div>
+          <div class="tab-content" id="tab-deals">
+            <table class="deals-table">
+              <thead>
+                <tr>
+                  <th>Время</th>
+                  <th>Пара</th>
+                  <th>Счёт</th>
+                  <th>Напр.</th>
+                  <th>Сумма</th>
+                  <th>Паттерн</th>
+                  <th>Статус / PnL</th>
+                </tr>
+              </thead>
+              <tbody id="deals-tbody"></tbody>
+            </table>
+          </div>
+          <div class="tab-content hidden" id="tab-logs">
+            <div class="log-list" id="log-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT: AUTO-TRADING & PATTERN DATABASE -->
+      <aside class="panel panel-right">
+        <div class="autotrade-card">
+          <div class="autotrade-head">
+            <div>
+              <div class="panel-title">Автоторговля</div>
+              <div class="muted-text" id="lbl-autotrade-status">Остановлена</div>
+            </div>
+            <button class="btn btn-start" id="btn-autotrade-toggle">ЗАПУСТИТЬ</button>
+          </div>
+
+          <div class="real-confirm-row hidden" id="real-confirm-row">
+            <label class="checkbox-label danger">
+              <input type="checkbox" id="chk-real-confirm" />
+              <span>Разрешить реальные сделки на REAL счёте</span>
+            </label>
+          </div>
+
+          <div class="form-grid">
+            <label class="field">
+              <span>Базовая ставка ($)</span>
+              <input type="number" id="inp-amount" class="input" min="1" step="1" value="1" />
+            </label>
+            <label class="field">
+              <span>Экспирация сделки</span>
+              <select id="select-expiration" class="select">
+                <option value="5">5 сек</option>
+                <option value="10">10 сек</option>
+                <option value="15">15 сек</option>
+                <option value="30">30 сек</option>
+                <option value="60" selected>1 мин (60с)</option>
+                <option value="120">2 мин (120с)</option>
+                <option value="180">3 мин (180с)</option>
+                <option value="300">5 мин (300с)</option>
+                <option value="900">15 мин (900с)</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="quick-bets">
+            <button class="btn btn-ghost btn-xs quick-bet" data-val="1">$1</button>
+            <button class="btn btn-ghost btn-xs quick-bet" data-val="5">$5</button>
+            <button class="btn btn-ghost btn-xs quick-bet" data-val="10">$10</button>
+            <button class="btn btn-ghost btn-xs quick-bet" data-val="25">$25</button>
+            <button class="btn btn-ghost btn-xs quick-bet" data-val="50">$50</button>
+          </div>
+
+          <div class="mm-box">
+            <label class="field">
+              <span>Стратегия Money Management</span>
+              <select id="select-mm-strategy" class="select">
+                <option value="fixed">Fixed Amount (Фиксированная)</option>
+                <option value="martingale">Martingale (Мартингейл)</option>
+                <option value="anti_martingale">Anti-Martingale (Анти-Мартингейл)</option>
+                <option value="parlay">Parlay (Парлай)</option>
+                <option value="fibonacci">Fibonacci (Фибоначчи)</option>
+              </select>
+            </label>
+
+            <div class="form-grid" id="mm-params-grid">
+              <label class="field" id="mm-mult-wrap">
+                <span>Коэффициент (×)</span>
+                <input type="number" id="inp-mm-mult" class="input" min="1.1" max="5" step="0.1" value="2.1" />
+              </label>
+              <label class="field" id="mm-steps-wrap">
+                <span>Макс. шагов</span>
+                <input type="number" id="inp-mm-steps" class="input" min="1" max="15" step="1" value="4" />
+              </label>
+            </div>
+
+            <div class="mm-info-card">
+              <div class="mm-status-row">
+                <span>Шаг: <strong id="lbl-mm-step">0 / 4</strong></span>
+                <span>След. ставка: <strong class="pos" id="lbl-mm-next">$1.00</strong></span>
+                <button class="btn btn-ghost btn-xs" id="btn-reset-mm">Сброс</button>
+              </div>
+              <div class="mm-desc" id="lbl-mm-desc"></div>
+              <div class="mm-seq" id="lbl-mm-seq"></div>
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <label class="field">
+              <span>Мин. Payout (%)</span>
+              <input type="number" id="inp-min-payout" class="input" min="0" max="100" value="75" />
+            </label>
+            <label class="field">
+              <span>Макс. сделок</span>
+              <input type="number" id="inp-max-open" class="input" min="1" max="20" value="3" />
+            </label>
+            <label class="field">
+              <span>Cooldown (сек)</span>
+              <input type="number" id="inp-cooldown" class="input" min="5" max="3600" value="60" />
+            </label>
+            <label class="field">
+              <span>Стоп-лосс / день ($)</span>
+              <input type="number" id="inp-stop-loss" class="input" min="0" step="1" value="20" />
+            </label>
+            <label class="field">
+              <span>Тейк-профит / день ($)</span>
+              <input type="number" id="inp-take-profit" class="input" min="0" step="1" value="50" />
+            </label>
+          </div>
+
+          <div class="toggles-col">
+            <label class="checkbox-label">
+              <input type="checkbox" id="chk-closed-only" checked />
+              <span>Искать только по закрытым свечам</span>
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="chk-time-stretch" checked />
+              <span>Допуск масштаба времени (±1 свеча)</span>
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="chk-scanner" checked />
+              <span>Мульти-сканер активных пар</span>
+            </label>
+          </div>
+
+          <label class="field route-field">
+            <span>Маршрут открытия сделок</span>
+            <select id="select-route" class="select">
+              <option value="auto">Авто (Partners WS → fallback Market WS)</option>
+              <option value="partners">Только ws.partners-po.com</option>
+              <option value="market">Только Market WS (openOrder)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="patterns-section">
+          <div class="panel-header">
+            <span>База паттернов (<span id="lbl-patterns-count">0</span>)</span>
+            <div class="row-gap">
+              <button class="btn btn-ghost btn-xs" id="btn-import-patterns">Импорт</button>
+              <button class="btn btn-ghost btn-xs" id="btn-export-patterns">Экспорт</button>
+            </div>
+          </div>
+          <div class="patterns-list" id="patterns-list">
+            <div class="empty-hint">Выделите любую область на графике кнопкой «Выделить область графика», чтобы сохранить первый паттерн.</div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- MODAL: SAVE PATTERN -->
+  <div class="modal-backdrop hidden" id="modal-pattern">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Сохранить область графика в базу</h3>
+        <button class="btn btn-ghost btn-xs" id="btn-close-pattern-modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="pattern-preview-box">
+          <svg id="pattern-preview-svg" viewBox="0 0 320 110"></svg>
+          <div class="preview-meta" id="pattern-preview-meta">0 свечей</div>
+        </div>
+
+        <label class="field">
+          <span>Название паттерна</span>
+          <input type="text" id="pat-name" class="input" placeholder="Например: Двойное дно + импульс" />
+        </label>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>Направление сделки</span>
+            <select id="pat-direction" class="select">
+              <option value="call">CALL / ВВЕРХ (▲)</option>
+              <option value="put">PUT / ВНИЗ (▼)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Экспирация (сек)</span>
+            <input type="number" id="pat-expiration" class="input" min="5" max="3600" value="60" />
+          </label>
+          <label class="field">
+            <span>Порог схожести (%)</span>
+            <input type="number" id="pat-threshold" class="input" min="50" max="99" value="82" />
+          </label>
+          <label class="field">
+            <span>Таймфрейм (сек)</span>
+            <input type="number" id="pat-timeframe" class="input" readonly />
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Заметка (необязательно)</span>
+          <input type="text" id="pat-note" class="input" placeholder="Контекст, сессия, комментарий..." />
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="btn-cancel-pattern-modal">Отмена</button>
+        <button class="btn btn-primary" id="btn-confirm-save-pattern">Сохранить в базу</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: AUTH / CONNECTION -->
+  <div class="modal-backdrop hidden" id="modal-auth">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <h3>Подключение к Pocket Option</h3>
+        <button class="btn btn-ghost btn-xs" id="btn-close-auth-modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="auth-callout">
+          <div>
+            <strong>Способ 1 (рекомендуется): автоматический захват сессии</strong>
+            <p>Откройте встроенное окно входа Pocket Option — программа сама перехватит <code>UID</code>, <code>CLIENT_JWT_ACCESS_TOKEN</code> (для <code>ws.partners-po.com</code>) и <code>session</code> (для живых графиков).</p>
+          </div>
+          <button class="btn btn-primary" id="btn-modal-capture-login">Войти и подхватить</button>
+        </div>
+
+        <div class="divider">или введите вручную</div>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>UID аккаунта</span>
+            <input type="text" id="auth-uid" class="input" placeholder="Например: 81234567" />
+          </label>
+          <label class="field">
+            <span>CLIENT_JWT_ACCESS_TOKEN (ws.partners-po.com)</span>
+            <input type="password" id="auth-jwt" class="input" placeholder="eyJ..." />
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Session / SSID (для графика и *.po.market)</span>
+          <input type="password" id="auth-session" class="input" placeholder='a:4:{s:10:"session_id";...}' />
+        </label>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>Demo WebSocket URL</span>
+            <input type="text" id="auth-demo-ws" class="input" />
+          </label>
+          <label class="field">
+            <span>Real WebSocket URL</span>
+            <input type="text" id="auth-real-ws" class="input" />
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-danger-ghost" id="btn-clear-auth">Очистить</button>
+        <div class="spacer"></div>
+        <button class="btn btn-ghost" id="btn-disconnect">Отключиться</button>
+        <button class="btn btn-primary" id="btn-save-and-connect">Сохранить и подключиться</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../../node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="chart-controller.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

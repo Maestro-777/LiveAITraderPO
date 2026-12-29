@@ -1,0 +1,51 @@
+{
+  "name": "pocket-pattern-trader",
+  "version": "1.0.0",
+  "description": "Windows 11 desktop application for Pocket Option chart pattern collection, live multi-pair scanning, and automated Demo/Real trading",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "node src/main/launch.js",
+    "test": "node --test tests/*.test.js",
+    "build:win": "electron-builder --win nsis portable"
+  },
+  "keywords": [
+    "pocket-option",
+    "trading",
+    "pattern-recognition",
+    "electron",
+    "windows"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "lightweight-charts": "^4.2.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.pocketpatterntrader.win11",
+    "productName": "Pocket Pattern Trader",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "node_modules/lightweight-charts/**/*",
+      "node_modules/ws/**/*"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}
