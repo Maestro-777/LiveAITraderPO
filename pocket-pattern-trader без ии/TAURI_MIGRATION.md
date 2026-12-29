@@ -56,8 +56,17 @@ The Rust capture changes have not yet been compiled or exercised against a live 
 
 ### Remaining blockers after this milestone
 
-- The renderer compatibility bridge still needs to be committed to this migration branch and loaded before `app.js`. Until then, the current renderer cannot operate in Tauri.
+- A first renderer compatibility bridge is now committed and loaded before `app.js`; it implements the existing command/event surface over authenticated RPC/SSE. It still needs runtime verification and reconnect/error handling tests.
 - The login capture event must be forwarded from the Rust webview to the sidecar and verified against live Pocket Option authentication.
-- The packaged build still needs a bundled Node runtime and the local Lightweight Charts asset; the current Tauri bundle is not yet a distributable installer.
+- Added a Windows preparation script to bundle Node.js 22.20.0 and copy Lightweight Charts into the Tauri frontend; the Tauri config now lists the sidecar, engine, broker clients, WebSocket dependency, and Node runtime as bundle resources. A Windows installer build is now part of CI, but it has not passed yet.
 - Add a process-health monitor/restart or visible fatal-state behavior if the Node sidecar exits after startup.
 - Run end-to-end Windows tests for login, DEMO connection, charts, scanning, pattern import/export, and trade-result accounting before considering release.
+
+
+## Renderer and Windows packaging milestone
+
+- Added `src/renderer/tauri-bridge.js` and loaded it before the existing `app.js`. It adapts the legacy `window.pocketApp` methods to the authenticated sidecar RPC and forwards sidecar events to the existing renderer subscriptions.
+- Pattern import/export uses browser file selection/download so no absolute filesystem path is exposed to the renderer.
+- Added a preparation script for the local Lightweight Charts browser bundle and a PowerShell script that downloads the Node.js runtime into the Tauri resources directory.
+- Added a Windows build command: `npm run build:tauri:win` (requires Rust and the Tauri CLI).
+- CI now separates Node dependency installation, existing tests, sidecar syntax validation, asset preparation, Rust compilation, and NSIS/MSI packaging to isolate failures.
