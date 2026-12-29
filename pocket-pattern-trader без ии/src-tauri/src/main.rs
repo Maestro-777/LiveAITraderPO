@@ -26,6 +26,46 @@ struct CapturedAuth {
     source: Option<String>,
 }
 
+// Pocket Option may reveal identity, session and JWT in separate frames or
+// storage heartbeats. Merge partial observations instead of dropping fields.
+fn merge_auth(merged: &mut CapturedAuth, payload: CapturedAuth) {
+    if payload.uid.as_deref().is_some_and(|v| !v.is_empty()) {
+        merged.uid = payload.uid;
+    }
+    if payload.session.as_deref().is_some_and(|v| !v.is_empty()) {
+        merged.session = payload.session;
+    }
+    if payload.access_token.as_deref().is_some_and(|v| !v.is_empty()) {
+        merged.access_token = payload.access_token;
+    }
+    if let Some(url) = payload.socket_url.filter(|v| !v.is_empty()) {
+        if payload.is_demo == Some(true) || url.to_lowercase().contains("demo") {
+            merged.demo_socket_url = Some(url.clone());
+        } else {
+            merged.real_socket_url = Some(url.clone());
+        }
+        merged.socket_url = Some(url);
+    }
+    if payload.is_demo.is_some() {
+        merged.is_demo = payload.is_demo;
+    }
+    if payload.platform.is_some() {
+        merged.platform = payload.platform;
+    }
+    if payload.captured_at.is_some() {
+        merged.captured_at = payload.captured_at;
+    }
+    if payload.source.is_some() {
+        merged.source = payload.source;
+    }
+}
+
+fn auth_is_usable(auth: &CapturedAuth) -> bool {
+    auth.uid.as_deref().is_some_and(|v| !v.is_empty())
+        && (auth.session.as_deref().is_some_and(|v| !v.is_empty())
+            || auth.access_token.as_deref().is_some_and(|v| !v.is_empty()))
+}
+
 #[tauri::command]
 fn open_auth_capture(caller: WebviewWindow, app: AppHandle) -> Result<(), String> {
     if caller.label() != "main" {
@@ -89,7 +129,7 @@ fn open_auth_capture(caller: WebviewWindow, app: AppHandle) -> Result<(), String
                   session: auth.session ? String(auth.session) : null,
                   accessToken: scanTokens()[0] || null,
                   socketUrl: url,
-                  isDemo: auth.isDemo == null ? url.includes('demo') : Boolean(Number(auth.isDemo)),
+                  isDemo: auth.isDemo == null ? url.toLowerCase().includes('demo') : Boolean(Number(auth.isDemo)),
                   platform: Number(auth.platform || 2)
                 });
               }
@@ -142,28 +182,9 @@ fn auth_captured(
 
     let mut current = state.captured_auth.lock().map_err(|e| e.to_string())?;
     let mut merged = current.take().unwrap_or_default();
+    merge_auth(&mut merged, payload);
 
-    if payload.uid.as_deref().is_some_and(|v| !v.is_empty()) { merged.uid = payload.uid; }
-    if payload.session.as_deref().is_some_and(|v| !v.is_empty()) { merged.session = payload.session; }
-    if payload.access_token.as_deref().is_some_and(|v| !v.is_empty()) { merged.access_token = payload.access_token; }
-    if payload.socket_url.as_deref().is_some_and(|v| !v.is_empty()) {
-        let url = payload.socket_url.clone().unwrap_or_default();
-        if payload.is_demo == Some(true) || url.to_lowercase().contains("demo") {
-            merged.demo_socket_url = Some(url.clone());
-        } else {
-            merged.real_socket_url = Some(url.clone());
-        }
-        merged.socket_url = Some(url);
-    }
-    if payload.is_demo.is_some() { merged.is_demo = payload.is_demo; }
-    if payload.platform.is_some() { merged.platform = payload.platform; }
-    if payload.captured_at.is_some() { merged.captured_at = payload.captured_at; }
-    if payload.source.is_some() { merged.source = payload.source; }
-
-    let has_identity = merged.uid.as_deref().is_some_and(|v| !v.is_empty());
-    let has_session = merged.session.as_deref().is_some_and(|v| !v.is_empty());
-    let has_token = merged.access_token.as_deref().is_some_and(|v| !v.is_empty());
-    if !has_identity || (!has_session && !has_token) {
+    if !auth_is_usable(&merged) {
         *current = Some(merged);
         return Ok(());
     }
@@ -192,4 +213,69 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Pocket Pattern Trader");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{auth_is_usable, merge_auth, CapturedAuth};
+
+    #[test]
+    fn token_heartbeat_does_not_erase_session_or_uid() {
+        let mut current = CapturedAuth {
+            uid: Some("12345".into()),
+            session: Some("session-secret".into()),
+            ..Default::default()
+        };
+        merge_auth(&mut current, CapturedAuth {
+            access_token: Some("jwt-secret".into()),
+            ..Default::default()
+        });
+
+        assert_eq!(current.uid.as_deref(), Some("12345"));
+        assert_eq!(current.session.as_deref(), Some("session-secret"));
+        assert_eq!(current.access_token.as_deref(), Some("jwt-secret"));
+        assert!(auth_is_usable(&current));
+    }
+
+    #[test]
+    fn session_frame_does_not_erase_previously_captured_token() {
+        let mut current = CapturedAuth {
+            uid: Some("12345".into()),
+            access_token: Some("jwt-secret".into()),
+            ..Default::default()
+        };
+        merge_auth(&mut current, CapturedAuth {
+            session: Some("session-secret".into()),
+            ..Default::default()
+        });
+
+        assert_eq!(current.access_token.as_deref(), Some("jwt-secret"));
+        assert_eq!(current.session.as_deref(), Some("session-secret"));
+        assert!(auth_is_usable(&current));
+    }
+
+    #[test]
+    fn socket_url_is_classified_and_retained() {
+        let mut current = CapturedAuth::default();
+        merge_auth(&mut current, CapturedAuth {
+            socket_url: Some("wss://demo-api-eu.po.market/socket.io/".into()),
+            is_demo: Some(true),
+            ..Default::default()
+        });
+
+        assert_eq!(
+            current.demo_socket_url.as_deref(),
+            Some("wss://demo-api-eu.po.market/socket.io/")
+        );
+        assert!(current.real_socket_url.is_none());
+    }
+
+    #[test]
+    fn identity_without_credential_is_not_ready() {
+        let current = CapturedAuth {
+            uid: Some("12345".into()),
+            ..Default::default()
+        };
+        assert!(!auth_is_usable(&current));
+    }
 }
