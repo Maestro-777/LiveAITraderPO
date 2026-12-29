@@ -504,7 +504,7 @@ function registerIpc() {
 
   ipcMain.handle('app:update-settings', async (_ev, patch) => {
     const prev = storage.getSettings();
-    if (patch?.accountMode && patch.accountMode !== prev.accountMode && tradeInFlight) {
+    if (patch?.accountMode && patch.accountMode !== prev.accountMode && (tradeInFlight || partnersClient.pendingTrades.length || marketClient.pendingOrders.size)) {
       throw new Error('Нельзя переключать счёт, пока заявка находится в обработке');
     }
     const next = storage.saveSettings(patch || {});
@@ -644,6 +644,8 @@ function registerIpc() {
   ipcMain.handle('app:reset-mm', () => {
     const mm = getActiveMoneyManager();
     mm.reset();
+    const mode = String(storage.getSettings().accountMode || 'DEMO').toUpperCase() === 'REAL' ? 'REAL' : 'DEMO';
+    persistMoneyManagerState(mode);
     pushLog('info', `Серия Money Management (${mm.getState().shortName}) сброшена к базовой ставке $${mm.baseBet}`);
     emitFullState();
     return { ok: true };
