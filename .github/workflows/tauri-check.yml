@@ -20,13 +20,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Run existing engine tests and sidecar syntax check
+      - name: Install Node dependencies
         working-directory: "pocket-pattern-trader без ии"
-        run: |
-          npm ci
-          npm test
-          npm run check:sidecar
-          npm run prepare:tauri
+        run: npm ci
+      - name: Run existing engine tests
+        working-directory: "pocket-pattern-trader без ии"
+        run: npm test
+      - name: Check sidecar syntax
+        working-directory: "pocket-pattern-trader без ии"
+        run: npm run check:sidecar
+      - name: Prepare local chart asset
+        working-directory: "pocket-pattern-trader без ии"
+        run: npm run prepare:tauri
       - name: Bundle Node.js runtime for Windows
         shell: pwsh
         run: |
