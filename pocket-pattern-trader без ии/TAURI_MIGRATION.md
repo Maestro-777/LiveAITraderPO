@@ -25,10 +25,13 @@ This is a staged migration. The existing Electron app remains intact until the T
 - Captured payload includes UID, session, access token, socket URL, demo/real classification, platform, capture timestamp, and source.
 - The auth command rejects calls from windows other than the dedicated `auth-capture` webview.
 - Credentials are not written to logs by the capture code.
+- Added Rust unit tests for partial credential merging, readiness validation, and demo socket URL classification.
+- Added a Windows GitHub Actions `cargo check` workflow for the Tauri Rust crate.
+- Added `TAURI_BACKEND_CONTRACT.md` with the complete existing renderer command/event inventory and sidecar security requirements.
 
 ## Remaining work before Tauri can replace Electron
 
-- Extract the business logic currently embedded in the Electron main process into a reusable Node backend service, replacing Electron IPC and BrowserWindow dependencies with a transport/event interface.
+- Extract the business logic currently embedded in the Electron main process into a reusable Node backend service, replacing Electron IPC and BrowserWindow dependencies with a transport/event interface. The full command/event compatibility inventory is in `TAURI_BACKEND_CONTRACT.md`.
 - Bundle a supported Node.js runtime and the backend as a Tauri sidecar for Windows; do not rely on the end user's globally installed Node.js.
 - Implement the full renderer bridge for every existing `window.pocketApp` method and event subscription.
 - Port import/export dialogs to the Tauri dialog plugin.
