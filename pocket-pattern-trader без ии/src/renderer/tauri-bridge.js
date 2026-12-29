@@ -1,5 +1,5 @@
 'use strict';
-if (!window.__TAURI__?.core?.invoke) return;
+if (window.__TAURI__?.core?.invoke) {
 (() => {
  const callbacks=new Map(); let cfg=null;
  const events={'app:state':'state','app:chart-data':'chart-data','app:chart-tick':'chart-tick','app:scan-update':'scan-update','app:log':'log'};
@@ -17,3 +17,4 @@ if (!window.__TAURI__?.core?.invoke) return;
  manualTrade:p=>rpc('app:manual-trade',p),startSimulation:()=>rpc('app:start-simulation'),stopSimulation:()=>rpc('app:stop-simulation'),clearTrades:()=>rpc('app:clear-trades'),resetMoneyManager:()=>rpc('app:reset-mm'),onState:f=>sub('state',f),onChartData:f=>sub('chart-data',f),onChartTick:f=>sub('chart-tick',f),onScanUpdate:f=>sub('scan-update',f),onLog:f=>sub('log',f)};
  ready.catch(fail);
 })();
+}
