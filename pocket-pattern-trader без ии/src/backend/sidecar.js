@@ -724,7 +724,7 @@ function startSidecar() {
     if (auth !== 'Bearer ' + secret) return sendJson(res, 401, { error: 'Unauthorized' });
     if (req.url === '/events' && req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
-      const listener = ({ event, data }) => res.write('data: ' + JSON.stringify({ event, data }) + '\\n\\n');
+      const listener = ({ event, data }) => res.write('data: ' + JSON.stringify({ event, data }) + '\n\n');
       sidecarEvents.on('event', listener);
       req.on('close', () => sidecarEvents.off('event', listener));
       return;
@@ -764,7 +764,7 @@ function startSidecar() {
   const port = Number(process.env.PPT_SIDECAR_PORT || 0);
   server.listen(port, '127.0.0.1', () => {
     const address = server.address();
-    process.stdout.write(JSON.stringify({ ready: true, port: address.port }) + '\\n');
+    process.stdout.write(JSON.stringify({ ready: true, port: address.port }) + '\n');
   });
   const shutdown = () => {
     stopSimulation();
