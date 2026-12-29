@@ -1,7 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::{Deserialize, Serialize};
+use std::io::{BufRead, BufReader};
+use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
+use rand::{distributions::Alphanumeric, Rng};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WebviewUrl, WebviewWindowBuilder};
 
 const PO_LOGIN_URL: &str = "https://pocketoption.com/en/cabinet/demo-quick-high-low/";
@@ -9,6 +12,32 @@ const PO_LOGIN_URL: &str = "https://pocketoption.com/en/cabinet/demo-quick-high-
 #[derive(Default)]
 struct AppState {
     captured_auth: Mutex<Option<CapturedAuth>>,
+    sidecar_config: Mutex<Option<SidecarConfig>>,
+    sidecar_process: Mutex<Option<Child>>,
+}
+
+impl Drop for AppState {
+    fn drop(&mut self) {
+        if let Ok(child_slot) = self.sidecar_process.get_mut() {
+            if let Some(mut child) = child_slot.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SidecarConfig {
+    port: u16,
+    token: String,
+}
+
+#[derive(Deserialize)]
+struct SidecarReady {
+    ready: bool,
+    port: u16,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -64,6 +93,70 @@ fn auth_is_usable(auth: &CapturedAuth) -> bool {
     auth.uid.as_deref().is_some_and(|v| !v.is_empty())
         && (auth.session.as_deref().is_some_and(|v| !v.is_empty())
             || auth.access_token.as_deref().is_some_and(|v| !v.is_empty()))
+}
+
+fn start_sidecar(app: &tauri::AppHandle, state: &AppState) -> Result<(), String> {
+    let token: String = rand::thread_rng()
+        .sample_iter(&Alphanumeric)
+        .take(64)
+        .map(char::from)
+        .collect();
+
+    let resource_dir = app.path().resource_dir().map_err(|e| e.to_string())?;
+    let bundled_script = resource_dir.join("src").join("backend").join("sidecar.js");
+    let dev_script = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..").join("src").join("backend").join("sidecar.js");
+    let script = if bundled_script.exists() { bundled_script } else { dev_script };
+    if !script.exists() {
+        return Err(format!("Node sidecar script not found: {}", script.display()));
+    }
+
+    let bundled_node = resource_dir.join("node").join("node.exe");
+    let mut command = if bundled_node.exists() {
+        Command::new(bundled_node)
+    } else {
+        Command::new(if cfg!(windows) { "node.exe" } else { "node" })
+    };
+    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+    let mut child = command
+        .arg(&script)
+        .env("PPT_SIDECAR_TOKEN", &token)
+        .env("PPT_SIDECAR_PORT", "0")
+        .env("PPT_DATA_DIR", data_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Could not start Node sidecar: {e}"))?;
+
+    let stdout = child.stdout.take().ok_or("Sidecar stdout unavailable")?;
+    let mut reader = BufReader::new(stdout);
+    let mut line = String::new();
+    reader.read_line(&mut line).map_err(|e| format!("Sidecar startup handshake failed: {e}"))?;
+    let ready: SidecarReady = serde_json::from_str(&line)
+        .map_err(|e| format!("Invalid sidecar startup handshake: {e}"))?;
+    if !ready.ready || ready.port == 0 {
+        let _ = child.kill();
+        return Err("Node sidecar did not become ready".into());
+    }
+
+    *state.sidecar_config.lock().map_err(|e| e.to_string())? =
+        Some(SidecarConfig { port: ready.port, token });
+    *state.sidecar_process.lock().map_err(|e| e.to_string())? = Some(child);
+    Ok(())
+}
+
+#[tauri::command]
+fn get_sidecar_config(
+    caller: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<SidecarConfig, String> {
+    if caller.label() != "main" {
+        return Err("Sidecar configuration is available only to the main window".into());
+    }
+    state.sidecar_config.lock().map_err(|e| e.to_string())?
+        .clone().ok_or_else(|| "Node sidecar is not ready".into())
 }
 
 #[tauri::command]
@@ -206,10 +299,17 @@ fn take_captured_auth(caller: WebviewWindow, state: State<'_, AppState>) -> Resu
 fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
+        .setup(|app| {
+            let state = app.state::<AppState>();
+            start_sidecar(&app.handle(), &state)
+                .map_err(|e| std::io::Error::other(e))?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             open_auth_capture,
             auth_captured,
-            take_captured_auth
+            take_captured_auth,
+            get_sidecar_config
         ])
         .run(tauri::generate_context!())
         .expect("error while running Pocket Pattern Trader");
