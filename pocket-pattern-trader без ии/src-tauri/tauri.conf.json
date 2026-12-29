@@ -25,6 +25,7 @@
   },
   "bundle": {
     "active": true,
+    "icon": ["../Примеры PO кода/2.0.50_0/favicon.ico"],
     "targets": [
       "nsis",
       "msi"
