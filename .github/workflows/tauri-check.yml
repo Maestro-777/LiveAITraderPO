@@ -68,3 +68,12 @@ jobs:
       - name: Build Windows installer
         working-directory: "pocket-pattern-trader без ии/src-tauri"
         run: cargo tauri build --bundles nsis,msi
+      - name: Publish Windows installers as workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocket-pattern-trader-windows-installers
+          path: |
+            pocket-pattern-trader без ии/src-tauri/target/release/bundle/nsis/*.exe
+            pocket-pattern-trader без ии/src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error
+          retention-days: 14
