@@ -284,6 +284,11 @@ function handleClosedDeal(deal, source) {
   storage.upsertClosedDeal(deal);
   if (alreadyProcessed) return;
 
+  if (deal.netProfit == null || deal.resultStatus === 'unknown') {
+    pushLog('warn', `Закрытие сделки ${deal.id}: брокер не сообщил однозначный финансовый результат; Money Manager не изменён`);
+    emitFullState();
+    return;
+  }
   const modeKey = deal.accountMode === 'REAL' ? 'REAL' : 'DEMO';
   const mmState = moneyManagers[modeKey].onTradeResult(deal.netProfit, deal.amount);
   persistMoneyManagerState(modeKey);
