@@ -26,10 +26,7 @@
   "bundle": {
     "active": true,
     "icon": ["../../Примеры PO кода/2.0.50_0/favicon.ico"],
-    "targets": [
-      "nsis",
-      "msi"
-    ],
+    "targets": ["nsis"],
     "resources": {
       "../src/backend/sidecar.js": "src/backend/sidecar.js",
       "../src/engine/": "src/engine/",
@@ -43,9 +40,6 @@
       "nsis": {
         "displayLanguageSelector": false,
         "installMode": "currentUser"
-      },
-      "wix": {
-        "language": "en-US"
       }
     }
   }
