@@ -267,6 +267,32 @@ async function tryExecuteSignal(symbol, payout, match) {
   }
 }
 
+
+function persistMoneyManagerState(mode) {
+  const settings = storage.getSettings();
+  const states = settings.moneyManagerStates && typeof settings.moneyManagerStates === 'object'
+    ? settings.moneyManagerStates : {};
+  storage.saveSettings({ moneyManagerStates: { ...states, [mode]: moneyManagers[mode].getPersistentState() } });
+}
+
+function handleClosedDeal(deal, source) {
+  if (!deal || (!deal.id && !deal.requestId)) {
+    pushLog('warn', `Получено закрытие без ID сделки (${source}); результат не применён к Money Manager`);
+    return;
+  }
+  const alreadyProcessed = storage.hasClosedDeal(deal);
+  storage.upsertClosedDeal(deal);
+  if (alreadyProcessed) return;
+
+  const modeKey = deal.accountMode === 'REAL' ? 'REAL' : 'DEMO';
+  const mmState = moneyManagers[modeKey].onTradeResult(deal.netProfit, deal.amount);
+  persistMoneyManagerState(modeKey);
+  const sign = deal.netProfit > 0 ? '+' : '';
+  const mmNote = mmState.strategy !== 'fixed' ? ` | MM шаг ${mmState.step}: ${mmState.nextAmount}` : '';
+  pushLog(deal.netProfit >= 0 ? 'info' : 'warn', `Сделка закрыта (${source}): ${deal.asset} ${sign}${deal.netProfit}${mmNote}`);
+  emitFullState();
+}
+
 function wireBrokerClients() {
   partnersClient.on('status', () => emitFullState());
   partnersClient.on('balance', () => emitFullState());
@@ -279,15 +305,7 @@ function wireBrokerClients() {
     pushLog('info', `Сделка открыта (Partners WS): ${deal.asset} ${deal.action.toUpperCase()} $${deal.amount}`);
     emitFullState();
   });
-  partnersClient.on('tradeClosed', (deal) => {
-    storage.upsertClosedDeal(deal);
-    const modeKey = deal.accountMode === 'REAL' ? 'REAL' : 'DEMO';
-    const mmState = moneyManagers[modeKey].onTradeResult(deal.netProfit, deal.amount);
-    const sign = deal.netProfit > 0 ? '+' : '';
-    const mmNote = mmState.strategy !== 'fixed' ? ` | MM шаг ${mmState.step}: $${mmState.nextAmount}` : '';
-    pushLog(deal.netProfit >= 0 ? 'info' : 'warn', `Сделка закрыта: ${deal.asset} ${sign}${deal.netProfit}${mmNote}`);
-    emitFullState();
-  });
+  partnersClient.on('tradeClosed', (deal) => handleClosedDeal(deal, 'Partners WS'));
   partnersClient.on('tradeError', (info) => {
     pushLog('error', `Partners WS отклонил сделку (${info.accountMode}): ${info.error}`);
   });
@@ -317,15 +335,7 @@ function wireBrokerClients() {
     pushLog('info', `Сделка открыта (Market WS): ${deal.asset} ${deal.action.toUpperCase()} $${deal.amount}`);
     emitFullState();
   });
-  marketClient.on('tradeClosed', (deal) => {
-    storage.upsertClosedDeal(deal);
-    const modeKey = deal.accountMode === 'REAL' ? 'REAL' : 'DEMO';
-    const mmState = moneyManagers[modeKey].onTradeResult(deal.netProfit, deal.amount);
-    const sign = deal.netProfit > 0 ? '+' : '';
-    const mmNote = mmState.strategy !== 'fixed' ? ` | MM шаг ${mmState.step}: $${mmState.nextAmount}` : '';
-    pushLog(deal.netProfit >= 0 ? 'info' : 'warn', `Сделка закрыта: ${deal.asset} ${sign}${deal.netProfit}${mmNote}`);
-    emitFullState();
-  });
+  marketClient.on('tradeClosed', (deal) => handleClosedDeal(deal, 'Market WS'));
   marketClient.on('openDealsSnapshot', (list) => {
     storage.replaceOpenDeals(list, marketClient.accountMode);
     emitFullState();
@@ -486,6 +496,8 @@ function registerIpc() {
     const prev = storage.getSettings();
     const next = storage.saveSettings(patch || {});
     syncMoneyManagers(next);
+    persistMoneyManagerState('DEMO');
+    persistMoneyManagerState('REAL');
     if (prev.accountMode !== next.accountMode) {
       pushLog('info', `Переключение счёта: ${prev.accountMode} → ${next.accountMode}`);
       if (marketClient.authenticated || marketClient.connected) {
@@ -628,6 +640,9 @@ function registerIpc() {
 app.whenReady().then(() => {
   storage = new AppStorage(path.join(app.getPath('userData'), 'data'));
   syncMoneyManagers(storage.getSettings());
+  const savedMmStates = storage.getSettings().moneyManagerStates || {};
+  if (savedMmStates.DEMO) moneyManagers.DEMO.restoreState(savedMmStates.DEMO);
+  if (savedMmStates.REAL) moneyManagers.REAL.restoreState(savedMmStates.REAL);
   wireBrokerClients();
   registerIpc();
   createMainWindow();
