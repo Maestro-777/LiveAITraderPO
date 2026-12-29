@@ -9,7 +9,8 @@
     "build:win": "electron-builder --win nsis portable",
     "start:sidecar": "node src/backend/sidecar.js",
     "check:sidecar": "node --check src/backend/sidecar.js",
-    "prepare:tauri": "node scripts/prepare-tauri.js"
+    "prepare:tauri": "node scripts/prepare-tauri.js",
+    "build:tauri:win": "npm run prepare:tauri && powershell -ExecutionPolicy Bypass -File scripts/prepare-tauri-runtime.ps1 && cd src-tauri && cargo tauri build --bundles nsis,msi"
   },
   "keywords": [
     "pocket-option",
