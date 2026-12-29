@@ -389,6 +389,22 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_auth_heartbeat_does_not_emit_a_new_capture() {
+        let mut current = CapturedAuth {
+            uid: Some("12345".into()),
+            access_token: Some("jwt-secret".into()),
+            ..Default::default()
+        };
+        let changed = merge_auth(&mut current, CapturedAuth {
+            uid: Some("12345".into()),
+            access_token: Some("jwt-secret".into()),
+            captured_at: Some("later-heartbeat".into()),
+            ..Default::default()
+        });
+        assert!(!changed);
+    }
+
+    #[test]
     fn identity_without_credential_is_not_ready() {
         let current = CapturedAuth {
             uid: Some("12345".into()),
