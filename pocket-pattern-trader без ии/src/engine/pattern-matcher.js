@@ -180,7 +180,7 @@ function matchPattern(pattern, liveCandles, options = {}) {
   if (liveCandles.length < targetLen) return null;
 
   // Exclude the very last forming candle if matchOnClosedOnly is enabled
-  const source = options.matchOnClosedOnly && liveCandles.length > targetLen
+  const source = options.matchOnClosedOnly
     ? liveCandles.slice(0, -1)
     : liveCandles;
 
