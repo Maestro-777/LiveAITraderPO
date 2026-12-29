@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WebviewUrl, WebviewWindowBuilder};
 
 const PO_LOGIN_URL: &str = "https://pocketoption.com/en/cabinet/demo-quick-high-low/";
 
@@ -11,15 +11,19 @@ struct AppState {
     captured_auth: Mutex<Option<CapturedAuth>>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CapturedAuth {
     uid: Option<String>,
     session: Option<String>,
     access_token: Option<String>,
     socket_url: Option<String>,
+    demo_socket_url: Option<String>,
+    real_socket_url: Option<String>,
     is_demo: Option<bool>,
     platform: Option<u32>,
+    captured_at: Option<String>,
+    source: Option<String>,
 }
 
 #[tauri::command]
@@ -29,6 +33,8 @@ fn open_auth_capture(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
+    // Runs in the Pocket Option webview. Credentials are sent only to this app's
+    // Rust command and are never written to logs or exposed to the renderer.
     let init_script = r#"
 (() => {
   if (window.__PPT_AUTH_CAPTURE_INSTALLED__) return;
@@ -38,6 +44,7 @@ fn open_auth_capture(app: AppHandle) -> Result<(), String> {
     const found = [];
     for (const storage of [window.localStorage, window.sessionStorage]) {
       try {
+        if (!storage) continue;
         for (let i = 0; i < storage.length; i++) {
           const key = storage.key(i) || '';
           const value = storage.getItem(key) || '';
@@ -52,9 +59,13 @@ fn open_auth_capture(app: AppHandle) -> Result<(), String> {
   };
 
   const emitCapture = (data) => {
-    const api = window.__TAURI__ && window.__TAURI__.core;
-    if (!api || typeof api.invoke !== 'function') return;
-    api.invoke('auth_captured', { payload: data }).catch(() => {});
+    const invoke = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
+    if (typeof invoke !== 'function') return;
+    invoke('auth_captured', { payload: {
+      ...data,
+      capturedAt: new Date().toISOString(),
+      source: 'builtin_login_capture'
+    }}).catch(() => {});
   };
 
   const NativeWebSocket = window.WebSocket;
@@ -69,12 +80,13 @@ fn open_auth_capture(app: AppHandle) -> Result<(), String> {
             if (Array.isArray(frame) && frame[0] === 'auth' && frame[1]) {
               const auth = frame[1];
               if (auth.uid || auth.session) {
+                const url = String(this.url || '');
                 emitCapture({
                   uid: auth.uid ? String(auth.uid) : null,
                   session: auth.session ? String(auth.session) : null,
                   accessToken: scanTokens()[0] || null,
-                  socketUrl: String(this.url || ''),
-                  isDemo: auth.isDemo == null ? String(this.url || '').includes('demo') : Boolean(Number(auth.isDemo)),
+                  socketUrl: url,
+                  isDemo: auth.isDemo == null ? url.includes('demo') : Boolean(Number(auth.isDemo)),
                   platform: Number(auth.platform || 2)
                 });
               }
@@ -90,7 +102,9 @@ fn open_auth_capture(app: AppHandle) -> Result<(), String> {
     try {
       const token = scanTokens()[0] || null;
       const uid = window.AppData && window.AppData.uid ? String(window.AppData.uid) : null;
-      if (token || uid) emitCapture({ uid, accessToken: token, session: null, socketUrl: null, isDemo: null, platform: 2 });
+      if (token || uid) emitCapture({
+        uid, accessToken: token, session: null, socketUrl: null, isDemo: null, platform: 2
+      });
     } catch (_) {}
   };
   window.addEventListener('DOMContentLoaded', heartbeat, { once: true });
@@ -113,23 +127,47 @@ fn open_auth_capture(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn auth_captured(
+    window: WebviewWindow,
     app: AppHandle,
     state: State<'_, AppState>,
     payload: CapturedAuth,
 ) -> Result<(), String> {
-    let has_identity = payload.uid.as_deref().is_some_and(|v| !v.is_empty());
-    let has_session = payload.session.as_deref().is_some_and(|v| !v.is_empty());
-    let has_token = payload.access_token.as_deref().is_some_and(|v| !v.is_empty());
-
-    if !has_identity || (!has_session && !has_token) {
-        return Ok(());
+    // Do not accept credentials from the main renderer or any other webview.
+    if window.label() != "auth-capture" {
+        return Err("Authentication capture is restricted to the Pocket Option login window".into());
     }
 
     let mut current = state.captured_auth.lock().map_err(|e| e.to_string())?;
-    *current = Some(payload.clone());
-    drop(current);
+    let mut merged = current.take().unwrap_or_default();
 
-    app.emit("po-auth-captured", payload).map_err(|e| e.to_string())
+    if payload.uid.as_deref().is_some_and(|v| !v.is_empty()) { merged.uid = payload.uid; }
+    if payload.session.as_deref().is_some_and(|v| !v.is_empty()) { merged.session = payload.session; }
+    if payload.access_token.as_deref().is_some_and(|v| !v.is_empty()) { merged.access_token = payload.access_token; }
+    if payload.socket_url.as_deref().is_some_and(|v| !v.is_empty()) {
+        let url = payload.socket_url.clone().unwrap_or_default();
+        if payload.is_demo == Some(true) || url.to_lowercase().contains("demo") {
+            merged.demo_socket_url = Some(url.clone());
+        } else {
+            merged.real_socket_url = Some(url.clone());
+        }
+        merged.socket_url = Some(url);
+    }
+    if payload.is_demo.is_some() { merged.is_demo = payload.is_demo; }
+    if payload.platform.is_some() { merged.platform = payload.platform; }
+    if payload.captured_at.is_some() { merged.captured_at = payload.captured_at; }
+    if payload.source.is_some() { merged.source = payload.source; }
+
+    let has_identity = merged.uid.as_deref().is_some_and(|v| !v.is_empty());
+    let has_session = merged.session.as_deref().is_some_and(|v| !v.is_empty());
+    let has_token = merged.access_token.as_deref().is_some_and(|v| !v.is_empty());
+    if !has_identity || (!has_session && !has_token) {
+        *current = Some(merged);
+        return Ok(());
+    }
+
+    *current = Some(merged.clone());
+    drop(current);
+    app.emit("po-auth-captured", merged).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
