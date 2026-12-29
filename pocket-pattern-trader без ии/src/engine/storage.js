@@ -72,6 +72,7 @@ class AppStorage {
       realTradingConfirmed: false,
       autoTradeEnabled: false,
       amount: 1,
+      minTradeAmount: 1,
       defaultExpiration: 60,
       mmStrategy: 'fixed',
       mmMultiplier: 2.1,
