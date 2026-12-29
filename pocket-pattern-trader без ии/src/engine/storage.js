@@ -256,12 +256,12 @@ class AppStorage {
       let invested = 0;
       for (const d of items) {
         const amt = Number(d.amount) || 0;
+        invested += amt;
         if (d.resultStatus === 'unknown' || (d.netProfit == null && d.profit == null)) {
           unknown += 1;
           continue;
         }
         const profit = Number(d.netProfit ?? d.profit ?? 0);
-        invested += amt;
         netProfit += profit;
         if (profit > 0) wins += 1;
         else if (profit < 0) losses += 1;
