@@ -25,8 +25,8 @@ const app = {
 const { AppStorage } = require('../engine/storage');
 const { extractPatternFeatures, findBestPatternMatch } = require('../engine/pattern-matcher');
 const { MoneyManager, STRATEGIES } = require('../engine/money-manager');
-const { PartnersClient } = require('./partners-client');
-const { MarketClient } = require('./market-client');
+const { PartnersClient } = require('../main/partners-client');
+const { MarketClient } = require('../main/market-client');
 
 function openAuthCaptureWindow({ onCaptured }) {
   authCaptureCallback = onCaptured;
